@@ -143,6 +143,17 @@ textarea{resize:vertical;min-height:60px;line-height:1.5}
 .ij p{font-size:.84rem}
 .ij .ref{font-family:ui-monospace,Consolas,monospace;font-size:.72rem;background:white;border-radius:4px;padding:0 .3rem}
 .ij-done{font-size:.76rem;color:var(--muted);margin-bottom:.5rem}
+.stale{display:flex;gap:.6rem;align-items:center;background:var(--decide-l);border:1px dashed #E0A84A;border-radius:10px;padding:.45rem .7rem;font-size:.8rem;margin:.2rem 0 .7rem}
+.stale b{color:var(--decide-d)}
+.stale-ic{color:var(--decide-d);font-size:1rem}
+.stale-dot{width:7px;height:7px;border-radius:50%;background:var(--decide);display:inline-block;margin-left:6px;vertical-align:middle}
+.plan{display:grid;gap:.4rem;counter-reset:beat}
+.beat{display:grid;grid-template-columns:auto 1fr auto;gap:.6rem;align-items:start;background:var(--surface-2);border-radius:9px;padding:.5rem .7rem}
+.beat::before{counter-increment:beat;content:counter(beat);width:20px;height:20px;border-radius:50%;background:var(--accent);color:white;font-size:.7rem;font-weight:600;display:flex;align-items:center;justify-content:center}
+.qa{border-left:3px solid var(--line);padding:.2rem 0 .2rem .6rem;margin:.35rem 0}
+.deckcard{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;background:linear-gradient(120deg,#0B1420,#123044);color:#E6EDF5;border-radius:14px;padding:1rem 1.1rem;margin-bottom:.9rem}
+.deckcard h2{color:white;font-size:1rem;margin:0}
+.deckcard p{font-size:.8rem;color:#93A4B8}
 
 table.t{border-collapse:collapse;width:100%;font-size:.8rem}
 table.t th,table.t td{border-bottom:1px solid var(--line);padding:.38rem .45rem;text-align:left;vertical-align:middle}
@@ -237,7 +248,7 @@ const STAKE=['soc','eco','reg','inv'];
 const LEVERS={cost:{label:'Lower cost'},wtp:{label:'Customer value (price or volume)'},mkt:{label:'New market or segment'}};
 const LINES=[['sales','Sales'],['cogs','COGS'],['opex','Opex'],['capex','Capex'],['interest','Interest'],['tax','Tax'],['wc','Working capital'],['wacc','Cost of capital']];
 const ACTS=[['Brief','Who are you?'],['Why it matters','Which pressures are material?'],['What we’ll do','Which initiative and lever?'],['Why it pays','What is the NPV+?'],['Boardroom','Would they say yes?']];
-const TASK_AGENT={synth:'facilitator',interject:'facilitator',challenger_review:'challenger',ceo_question:'ceo',ceo_verdict:'ceo',boardpack:'npv'};
+const TASK_AGENT={synth:'facilitator',interject:'facilitator',pitchplan:'facilitator',challenger_review:'challenger',ceo_question:'ceo',ceo_verdict:'ceo',boardpack:'npv'};
 const CHAT_BUDGET_DEFAULT=30;
 const short=id=>AGENTS[id].name.replace(' Agent','');
 
@@ -251,8 +262,8 @@ const init=()=>({
   levers:{cost:null,wtp:null,mkt:null},leverMix:[],
   challenger:null,answers:{},challengerReview:null,reviewRounds:0,vp:'',
   model:null,cfo:null,cfoRuns:0,cfoStatus:{},
-  ceo:{pitch:'',dialogue:[],done:false,verdict:null},board:null,
-  chats:{},pins:[],interjections:[],submitted:false,
+  ceo:{pitch:'',dialogue:[],done:false,verdict:null},board:null,pitchPlan:null,
+  chats:{},pins:[],interjections:[],submitted:false,fp:{},
 });
 
 /* ─── HELPERS ─── */
@@ -266,6 +277,157 @@ function money(v,cur){
 function af(r,n){const rr=(parseFloat(r)||0)/100;return rr===0?n:(1-Math.pow(1+rr,-n))/rr;}
 function keptCards(cf){const out=[];STAKE.forEach(k=>(cf.pressures[k]?.cards||[]).forEach(c=>{if(cf.verdicts[c.id]==='keep')out.push({...c,agent:k});}));return out;}
 function allCards(cf){const out=[];STAKE.forEach(k=>(cf.pressures[k]?.cards||[]).forEach(c=>out.push({...c,agent:k})));return out;}
+
+/* ─── NEEDS-REFRESH: each output remembers a fingerprint of the decisions it was based on ─── */
+function hashStr(x){const s=typeof x==='string'?x:JSON.stringify(x);let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return String(h);}
+const keptIds=s=>keptCards(s).map(c=>c.id).sort().join(',');
+const modelSig=s=>s.model?{r:s.model.revenue,g:s.model.grossMarginPct,c:s.model.capex,w:s.model.wacc,h:s.model.horizon,d:s.model.drivers.map(d=>[d.id,d.value,d.included!==false])}:null;
+const FP={
+  synth:s=>hashStr([keptIds(s),s.brief.door,s.brief.hunch]),
+  ideation:s=>hashStr([s.challenge?.title,s.challenge?.statement,keptIds(s),s.ownIdea]),
+  levers:s=>hashStr([s.chosenOption,keptIds(s),s.challenge?.title]),
+  challenger:s=>hashStr([s.chosenOption,[...s.leverMix].sort()]),
+  npv:s=>hashStr([keptIds(s),s.chosenOption,[...s.leverMix].sort(),s.vp]),
+  cfo:s=>hashStr(modelSig(s)),
+  pitchplan:s=>hashStr([modelSig(s),s.vp,s.cfoStatus]),
+  ceo:s=>hashStr([modelSig(s),s.vp]),
+  board:s=>hashStr([modelSig(s),s.vp,s.ceo.verdict?.decision]),
+};
+const FP_KEY={synth:'synth',ideation:'ideation',cost:'levers',wtp:'levers',mkt:'levers',challenger:'challenger',npv:'npv',cfo:'cfo',pitchplan:'pitchplan',ceo_verdict:'ceo',boardpack:'board'};
+const FP_OUTPUT={synth:s=>s.synth,ideation:s=>s.ideation,levers:s=>s.levers.cost||s.levers.wtp||s.levers.mkt,challenger:s=>s.challenger,npv:s=>s.model,cfo:s=>s.cfo,pitchplan:s=>s.pitchPlan,ceo:s=>s.ceo.verdict,board:s=>s.board};
+const isStale=(s,k)=>!!(FP_OUTPUT[k](s)&&s.fp&&s.fp[k]&&s.fp[k]!==FP[k](s));
+const STALE_BY_ACT=[[],['synth'],['ideation','levers','challenger'],['npv','cfo'],['pitchplan','ceo','board']];
+
+/* ─── PRESENTATION DECK (self-contained HTML, built from the case file) ─── */
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function deckWaterfall(m,r){
+  const inc=m.drivers.filter(d=>d.included!==false);const bars=[];
+  if(r.capex)bars.push({label:'Investment',v:r.capex,color:'#94A3B8'});
+  inc.filter(d=>d.stakeholder==='project').forEach(d=>bars.push({label:d.label,v:r.pv(d),color:'#94A3B8'}));
+  bars.push({label:'Conventional NPV',v:r.conventional,total:true,color:r.conventional>=0?'#22C55E':'#F87171'});
+  inc.filter(d=>d.stakeholder!=='project').forEach(d=>bars.push({label:d.label,v:r.pv(d),color:AGENTS[d.stakeholder]?.color||'#2DD4BF'}));
+  bars.push({label:'NPV+',v:r.npvPlus,total:true,color:r.npvPlus>=0?'#22C55E':'#F87171'});
+  let run=0;const segs=bars.map(b=>{if(b.total){run=b.v;return{...b,from:0,to:b.v};}const s={...b,from:run,to:run+b.v};run+=b.v;return s;});
+  const vals=segs.flatMap(s=>[s.from,s.to,0]);const mn=Math.min(...vals),mx=Math.max(...vals),rng=(mx-mn)||1;
+  const W=1000,H=420,mt=36,mb=70,cw=W/segs.length,bw=Math.min(70,cw*.6);const y=v=>mt+(H-mt-mb-24)*(1-(v-mn)/rng);
+  const cur=m.currency;
+  return`<svg viewBox="0 0 ${W} ${H}" class="wf"><line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="#334155" stroke-dasharray="6 5"/>`+segs.map((s,i)=>{const x=i*cw+(cw-bw)/2,top=y(Math.max(s.from,s.to)),bot=y(Math.min(s.from,s.to)),h=Math.max(3,bot-top);
+    return`<g class="bar" style="--i:${i}"><rect x="${x}" y="${top}" width="${bw}" height="${h}" rx="5" fill="${s.color}" style="transform-origin:${x+bw/2}px ${s.v>=0?bot:top}px"/><text x="${x+bw/2}" y="${s.v>=0?top-10:bot+22}" text-anchor="middle" class="wv" fill="${s.v<0?'#FCA5A5':'#F8FAFC'}">${esc(money(s.v,cur))}</text><foreignObject x="${i*cw+3}" y="${H-mb+8}" width="${cw-6}" height="${mb-8}"><div xmlns="http://www.w3.org/1999/xhtml" class="wl${s.total?' t':''}">${esc(s.label)}</div></foreignObject></g>`;}).join('')+`</svg>`;
+}
+function deckMap(cards){
+  const H=['now','1-3y','3-10y'],M=['low','medium','high'];const W=640,Ht=360,ml=90,mt=10,cw=(W-ml-10)/3,ch=(Ht-mt-50)/3;const cells={};
+  let out=`<svg viewBox="0 0 ${W} ${Ht}" class="map">`;
+  M.forEach((m,j)=>{out+=`<text x="${ml-12}" y="${mt+(2-j)*ch+ch/2+5}" text-anchor="end" class="ax">${m}</text>`;});
+  H.forEach((h,i)=>{out+=`<text x="${ml+i*cw+cw/2}" y="${Ht-22}" text-anchor="middle" class="ax">${h}</text>`;});
+  out+=`<text x="${ml+1.5*cw}" y="${Ht-2}" text-anchor="middle" class="ax dim">timing →</text>`;
+  H.forEach((h,i)=>M.forEach((m,j)=>{out+=`<rect x="${ml+i*cw}" y="${mt+(2-j)*ch}" width="${cw-5}" height="${ch-5}" rx="10" fill="${j===2&&i===0?'#3B1D20':j>=1&&i<=1?'#2B2416':'#162233'}"/>`;}));
+  cards.forEach((c,k)=>{const i=Math.max(0,H.indexOf(c.horizon)),j=Math.max(0,M.indexOf(c.magnitude));const key=i+'-'+j;const n=cells[key]=(cells[key]||0)+1;
+    const cx=ml+i*cw+24+((n-1)%5)*38,cy=mt+(2-j)*ch+24+Math.floor((n-1)/5)*32;
+    out+=`<g class="dot" style="--i:${k}"><circle cx="${cx}" cy="${cy}" r="15" fill="${AGENTS[c.agent].color}"/><text x="${cx}" y="${cy+4.5}" text-anchor="middle" class="dt">${esc(c.id)}</text></g>`;});
+  return out+'</svg>';
+}
+function buildDeck(cf){
+  const m=cf.model;const r=computeModel(m);const cur=m?.currency||cf.profile?.currency||'EUR';
+  const kept=keptCards(cf);const opt=(cf.ideation?.options||[]).find(o=>o.id===cf.chosenOption);
+  const team=cf.brief.team||cf.brief.org||'Our team';const org=cf.brief.disguised?'':(cf.profile?.name||cf.brief.org||'');
+  const date=new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
+  const S=[];const slide=(cls,html)=>S.push(`<section class="slide ${cls}"><div class="frame">${html}</div></section>`);
+  const chip=(t,c)=>`<span class="chip" style="${c?`background:${c}22;color:${c};border-color:${c}55`:''}">${esc(t)}</span>`;
+  slide('title',`<div class="eyebrow anim">AgentZero · Board presentation</div><h1 class="anim">${esc(cf.challenge?.title||'Our sustainability case')}</h1>${opt?`<p class="lead anim">${esc(opt.title)}</p>`:''}<div class="meta anim">${esc(team)}${org?' · '+esc(org):''} · ${esc(date)}</div>`);
+  if(cf.challenge)slide('',`<div class="eyebrow anim">Why it matters now</div><blockquote class="anim">${esc(cf.challenge.statement||cf.challenge.why||'')}</blockquote><div class="cols4">${STAKE.map((k,i)=>{const cs=kept.filter(c=>c.agent===k).slice(0,3);if(!cs.length)return'';return`<div class="col anim" style="--d:${i}"><div class="colhd" style="color:${AGENTS[k].color}">${esc(AGENTS[k].role)}</div>${cs.map(c=>`<div class="item"><b>${esc(c.title)}</b><div class="row">${chip(c.horizon)}${chip(c.tier)}</div></div>`).join('')}</div>`;}).join('')}</div>`);
+  if(kept.length)slide('',`<div class="eyebrow anim">Where the pressure lands</div><h2 class="anim">${kept.length} material pressures, by timing and financial size</h2><div class="split"><div class="anim">${deckMap(kept)}</div><div class="legend anim">${STAKE.map(k=>`<div><i style="background:${AGENTS[k].color}"></i>${esc(AGENTS[k].role)}</div>`).join('')}<p class="note">Top-left is urgent and large: act now or pay later.</p></div></div>`);
+  if(opt)slide('',`<div class="eyebrow anim">What we will do</div><h2 class="anim">${esc(opt.title)}</h2><blockquote class="anim">${esc(cf.vp||opt.valueProposition)}</blockquote><div class="row anim">${cf.leverMix.map(l=>chip(LEVERS[l]?.label||l,'#2DD4BF')).join('')}</div>${opt.analogue?`<p class="note anim">Precedent: ${esc(opt.analogue)}</p>`:''}`);
+  if(cf.challenger?.objections?.length)slide('',`<div class="eyebrow anim">We stress-tested it</div><h2 class="anim">Three ways this could fail, and our answers</h2><div class="stack">${cf.challenger.objections.map((o,i)=>{const rv=(cf.challengerReview?.reviews||[]).find(x=>x.id===o.id);const col=rv?.status==='resolved'?'#22C55E':rv?.status==='partly'?'#F5A524':'#F87171';return`<div class="obj anim" style="--d:${i}"><div class="row"><b>${esc(o.text)}</b>${rv?chip(rv.status,col):''}</div><div class="ans">${esc(cf.answers[o.id]||'')}</div></div>`;}).join('')}</div>`);
+  if(m&&r){
+    slide('',`<div class="eyebrow anim">The NPV+ bridge</div><div class="kpis anim"><div><span>Conventional NPV</span><b class="${r.conventional>=0?'p':'n'}">${esc(money(r.conventional,cur))}</b></div><div><span>NPV+</span><b class="${r.npvPlus>=0?'p':'n'}">${esc(money(r.npvPlus,cur))}</b></div><div><span>Cost of inaction</span><b class="n">${esc(money(r.inaction,cur))}</b></div><div><span>Horizon · WACC</span><b>${esc(m.horizon)}y · ${esc(m.wacc)}%</b></div></div><div class="anim">${deckWaterfall(m,r)}</div>`);
+    const kd=r.keyDriver;
+    if(kd){
+      const u=unitValue(kd,m);const unit=kd.kind==='abs'?'m':'%';const lo=Math.min(parseFloat(kd.low)||0,parseFloat(kd.high)||0),hi=Math.max(parseFloat(kd.low)||0,parseFloat(kd.high)||0);
+      const data={A:r.A,u,npv:r.npvPlus,cur:parseFloat(kd.value)||0,lo,hi,unit,sym:CURSYM[cur]||cur+' ',be:r.breakeven};
+      slide('believe',`<div class="eyebrow anim">What you need to believe</div><h2 class="anim">${esc(kd.label)}: break-even at ${r.breakeven!==null?esc(r.breakeven.toFixed(kd.kind==='abs'?1:2)+unit):'—'}</h2><div class="sim anim"><div class="simrow"><span>${esc(kd.label)}</span><input type="range" id="sim" min="${lo}" max="${hi}" step="any" value="${data.cur}"><b id="simv"></b></div><div class="simout">NPV+ <b id="simnpv"></b></div><div class="simbar"><i id="simfill"></i><em id="simbe"></em></div><p class="note">Drag the slider: the model recomputes live. The marker shows break-even.</p></div><div class="row anim">${r.sens.slice(0,3).map(s=>chip(`${s.label}: ${money(Math.min(s.lo,s.hi),cur)} to ${money(Math.max(s.lo,s.hi),cur)}`)).join('')}</div>${(m.upside||[]).length?`<p class="note anim">Not counted (upside): ${esc(m.upside.join(' · '))}</p>`:''}<script type="application/json" id="simdata">${JSON.stringify(data).replace(/</g,'\\u003c')}<\/script>`);
+    }
+  }
+  if(cf.cfo){const v=cf.cfo.verdict;const col=v==='fund'?'#22C55E':v==='pilot'?'#F5A524':'#F87171';slide('',`<div class="eyebrow anim">The CFO's view</div><h2 class="anim">Verdict: <span style="color:${col}">${esc(v==='not_yet'?'not yet':v)}</span></h2><p class="lead anim">${esc(cf.cfo.verdictText||'')}</p><div class="stack">${(cf.cfo.objections||[]).slice(0,4).map((o,i)=>{const st=cf.cfoStatus[o.id];return`<div class="obj anim" style="--d:${i}"><div class="row">${chip(o.severity,o.severity==='blocking'?'#F87171':o.severity==='material'?'#F5A524':'#94A3B8')}<b>${esc(o.text)}</b>${st?chip(st,'#22C55E'):''}</div></div>`;}).join('')}</div>${cf.cfo.kpi?`<p class="note anim">${esc(cf.cfo.kpi)}</p>`:''}`);}
+  const vd=cf.ceo?.verdict;
+  if(vd){const col=vd.decision==='approve'?'#22C55E':vd.decision==='pilot'?'#F5A524':'#F87171';slide('verdict',`<div class="eyebrow anim">The CEO's verdict</div><h1 class="anim" style="color:${col}">${vd.decision==='approve'?'Approved':vd.decision==='pilot'?'Approved as a pilot':'Back to the drawing board'}</h1><p class="lead anim">${esc(vd.summary)}</p>${(vd.conditions||[]).length?`<ul class="anim">${vd.conditions.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>`:''}<p class="note anim">First milestone: ${esc(vd.milestone)}</p>`);
+    slide('title',`<div class="eyebrow anim">For discussion</div><h1 class="anim q">${esc(vd.debateQuestion||'')}</h1><div class="meta anim">${esc(team)} · AgentZero</div>`);}
+  const n=S.length;
+  return`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(cf.challenge?.title||'AgentZero presentation')}</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}html,body{height:100%;background:#060B12;overflow:hidden}
+:root{--u:min(1vw,1.7778vh)}
+body{font-family:Inter,system-ui,sans-serif;color:#E6EDF5}
+.slide{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .45s}
+.slide.on{opacity:1;pointer-events:auto}
+.frame{width:calc(var(--u)*100);height:calc(var(--u)*56.25);padding:calc(var(--u)*4.5) calc(var(--u)*5.5);background:radial-gradient(calc(var(--u)*70) calc(var(--u)*40) at 0% 0%,#123044 0%,transparent 60%),#0B1420;position:relative;overflow:hidden;display:flex;flex-direction:column;gap:calc(var(--u)*1.6)}
+.eyebrow{font-size:calc(var(--u)*1.15);letter-spacing:.14em;text-transform:uppercase;color:#22D3EE;font-weight:600}
+h1{font-family:'Space Grotesk',sans-serif;font-size:calc(var(--u)*4.6);line-height:1.08;letter-spacing:-.02em;max-width:85%}
+h1.q{font-size:calc(var(--u)*3.6)}
+h2{font-family:'Space Grotesk',sans-serif;font-size:calc(var(--u)*2.8);line-height:1.15;letter-spacing:-.01em}
+.lead{font-size:calc(var(--u)*1.9);color:#B6C3D2;max-width:80%;line-height:1.4}
+.meta{margin-top:auto;font-size:calc(var(--u)*1.3);color:#7D8FA5}
+.title .frame{justify-content:center}.title .eyebrow{margin-top:auto}
+blockquote{font-family:'Space Grotesk',sans-serif;font-size:calc(var(--u)*2.1);line-height:1.35;border-left:calc(var(--u)*.35) solid #F5A524;padding-left:calc(var(--u)*1.6);color:#F1F5F9;max-width:90%}
+.note{font-size:calc(var(--u)*1.25);color:#93A4B8}
+.row{display:flex;gap:calc(var(--u)*.6);flex-wrap:wrap;align-items:center}
+.chip{display:inline-block;font-size:calc(var(--u)*1.05);padding:calc(var(--u)*.2) calc(var(--u)*.8);border-radius:999px;border:1px solid #33475E;color:#C9D5E3;background:#13202F}
+.cols4{display:grid;grid-template-columns:repeat(4,1fr);gap:calc(var(--u)*1.4);margin-top:auto}
+.col{background:#111D2B;border:1px solid #1F3045;border-radius:calc(var(--u)*1);padding:calc(var(--u)*1.2);display:flex;flex-direction:column;gap:calc(var(--u)*.9)}
+.colhd{font-size:calc(var(--u)*1.05);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.item b{font-size:calc(var(--u)*1.3);font-weight:500;display:block;margin-bottom:calc(var(--u)*.4);line-height:1.3}
+.split{display:grid;grid-template-columns:1.6fr 1fr;gap:calc(var(--u)*3);align-items:center;flex:1}
+.legend div{display:flex;align-items:center;gap:calc(var(--u)*.8);font-size:calc(var(--u)*1.4);margin-bottom:calc(var(--u)*.8)}
+.legend i{width:calc(var(--u)*1.2);height:calc(var(--u)*1.2);border-radius:50%;display:inline-block}
+svg{width:100%;height:auto;display:block}
+.map .ax{fill:#93A4B8;font-size:17px}.map .ax.dim{fill:#5B6B80;font-size:14px}.map .dt{fill:white;font-size:11px;font-weight:600;font-family:Inter}
+.wf .wv{font-size:19px;font-weight:600;font-family:Inter}.wl{font-size:14px;line-height:1.2;text-align:center;color:#93A4B8;font-family:Inter}.wl.t{color:#F8FAFC;font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:calc(var(--u)*1.2)}
+.kpis div{background:#111D2B;border:1px solid #1F3045;border-radius:calc(var(--u)*1);padding:calc(var(--u)*1) calc(var(--u)*1.2)}
+.kpis span{display:block;font-size:calc(var(--u)*1);letter-spacing:.08em;text-transform:uppercase;color:#7D8FA5}
+.kpis b{font-family:'Space Grotesk',sans-serif;font-size:calc(var(--u)*2.6)}
+.p{color:#4ADE80}.n{color:#F87171}
+.stack{display:grid;gap:calc(var(--u)*1)}
+.obj{background:#111D2B;border:1px solid #1F3045;border-radius:calc(var(--u)*1);padding:calc(var(--u)*1) calc(var(--u)*1.3)}
+.obj b{font-size:calc(var(--u)*1.45);font-weight:500}
+.ans{font-size:calc(var(--u)*1.25);color:#93A4B8;margin-top:calc(var(--u)*.4)}
+ul{padding-left:calc(var(--u)*2);font-size:calc(var(--u)*1.6);line-height:1.5;color:#D6DFEA}
+.sim{background:#111D2B;border:1px solid #1F3045;border-radius:calc(var(--u)*1.2);padding:calc(var(--u)*1.8) calc(var(--u)*2);display:grid;gap:calc(var(--u)*1.2)}
+.simrow{display:grid;grid-template-columns:auto 1fr auto;gap:calc(var(--u)*1.5);align-items:center;font-size:calc(var(--u)*1.5)}
+.simrow b{font-family:'Space Grotesk',sans-serif;font-size:calc(var(--u)*2);min-width:calc(var(--u)*8);text-align:right}
+input[type=range]{width:100%;accent-color:#22D3EE;height:calc(var(--u)*1.2)}
+.simout{font-size:calc(var(--u)*1.8);color:#93A4B8}.simout b{font-family:'Space Grotesk',sans-serif;font-size:calc(var(--u)*4);margin-left:calc(var(--u)*1)}
+.simbar{position:relative;height:calc(var(--u)*.9);background:#1F3045;border-radius:999px;overflow:visible}
+.simbar i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:linear-gradient(90deg,#0E7490,#22D3EE);transition:width .2s}
+.simbar em{position:absolute;top:calc(var(--u)*-.6);bottom:calc(var(--u)*-.6);width:3px;background:#F5A524;border-radius:2px}
+.nav{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:12px;padding:10px 16px;font:500 12px Inter;color:#7D8FA5;z-index:5}
+.prog{flex:1;height:3px;background:#1F3045;border-radius:3px;overflow:hidden}.prog i{display:block;height:100%;background:#22D3EE;transition:width .3s}
+.nav button{background:#13202F;border:1px solid #2A3B54;color:#C9D5E3;border-radius:8px;padding:4px 10px;cursor:pointer;font:inherit}
+.anim{opacity:0;transform:translateY(14px);transition:opacity .5s,transform .5s;transition-delay:calc(var(--d,0)*90ms + 80ms)}
+.slide.on .anim{opacity:1;transform:none}
+.bar rect{transform:scaleY(0);transition:transform .6s cubic-bezier(.2,.8,.2,1);transition-delay:calc(var(--i)*110ms + 250ms)}
+.slide.on .bar rect{transform:scaleY(1)}
+.dot{opacity:0;transition:opacity .4s;transition-delay:calc(var(--i)*60ms + 250ms)}.slide.on .dot{opacity:1}
+@media (prefers-reduced-motion:reduce){.anim,.bar rect,.dot{transition:none!important;opacity:1;transform:none}}
+</style></head><body>
+${S.join('\n')}
+<div class="nav"><button id="prev" aria-label="Previous slide">←</button><span id="cnt"></span><div class="prog"><i id="bar"></i></div><span>Arrow keys or click · F for full screen</span><button id="next" aria-label="Next slide">→</button></div>
+<script>
+(function(){
+  var slides=[].slice.call(document.querySelectorAll('.slide')),i=0,n=slides.length;
+  function show(k){i=Math.max(0,Math.min(n-1,k));slides.forEach(function(s,j){s.classList.toggle('on',j===i);});document.getElementById('cnt').textContent=(i+1)+' / '+n;document.getElementById('bar').style.width=((i+1)/n*100)+'%';}
+  document.addEventListener('keydown',function(e){if(e.target.tagName==='INPUT')return;if(['ArrowRight','PageDown',' '].indexOf(e.key)>=0){e.preventDefault();show(i+1);}if(['ArrowLeft','PageUp'].indexOf(e.key)>=0){e.preventDefault();show(i-1);}if(e.key==='Home')show(0);if(e.key==='End')show(n-1);if(e.key==='f'||e.key==='F'){if(!document.fullscreenElement)document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().catch(function(){});else document.exitFullscreen();}});
+  document.getElementById('prev').onclick=function(){show(i-1);};document.getElementById('next').onclick=function(){show(i+1);};
+  slides.forEach(function(s){s.addEventListener('click',function(e){if(e.target.closest('input,a,button'))return;show(e.clientX>window.innerWidth/2?i+1:i-1);});});
+  var dEl=document.getElementById('simdata');
+  if(dEl){var d=JSON.parse(dEl.textContent),sl=document.getElementById('sim');
+    function fmt(v){var a=Math.abs(v),t=a>=1000?(a/1000).toFixed(1)+'bn':a>=10?a.toFixed(0)+'m':a>=1?a.toFixed(1)+'m':(a*1000).toFixed(0)+'k';return(v<0?'\\u2212':'')+d.sym+t;}
+    function upd(){var v=parseFloat(sl.value),npv=d.npv+(v-d.cur)*d.u*d.A;document.getElementById('simv').textContent=v.toFixed(d.unit==='m'?1:2)+d.unit;var o=document.getElementById('simnpv');o.textContent=fmt(npv);o.style.color=npv>=0?'#4ADE80':'#F87171';var span=(d.hi-d.lo)||1;document.getElementById('simfill').style.width=((v-d.lo)/span*100)+'%';var be=document.getElementById('simbe');if(d.be!==null&&d.be>=d.lo&&d.be<=d.hi){be.style.display='block';be.style.left=((d.be-d.lo)/span*100)+'%';}else be.style.display='none';}
+    sl.addEventListener('input',upd);upd();}
+  show(0);
+})();
+<\/script></body></html>`;
+}
 
 /* ─── API ─── */
 async function runTask(task,input,pdf){
@@ -400,6 +562,7 @@ function Loading({id,what}){
 }
 function Tier({t}){return t?<span className={`chip tier-${t}`} title={t==='T1'?'Hard number (law, contract, price)':t==='T2'?'Estimable from benchmarks':'Not yet quantifiable: excluded from NPV+'}>{t}</span>:null;}
 function Dock({label,text,action}){return<div className="dock"><div><div className="dl">{label||'Your decision'}</div><div className="dt">{text}</div></div>{action}</div>;}
+function Stale({show,text,action}){return show?<div className="stale" role="status"><span className="stale-ic" aria-hidden="true">⟳</span><div style={{flex:1}}><b>Needs refresh.</b> {text}</div>{action}</div>:null;}
 function ErrorLine({msg,onRetry}){return msg?<div className="err">{msg} {onRetry&&<button className="link" onClick={onRetry}>Try again</button>}</div>:null;}
 function Evidence({ev}){
   if(!ev||!ev.length)return null;
@@ -646,7 +809,7 @@ function Act0({cf,set,busy,run,errors}){
 }
 
 /* ─── ACT 1 · WHY IT MATTERS ─── */
-function Act1({cf,set,busy,run,runMany,errors,openChat}){
+function Act1({cf,set,busy,run,runMany,errors,openChat,stale}){
   const started=STAKE.some(k=>cf.pressures[k]||busy[k]);
   const all=allCards(cf);const kept=keptCards(cf);
   const input={brief:cf.brief,profile:cf.profile};
@@ -677,6 +840,7 @@ function Act1({cf,set,busy,run,runMany,errors,openChat}){
       {busy.synth&&<Loading id="facilitator" what="weighing the evidence"/>}
       <ErrorLine msg={errors.synth}/>
       {sy&&<>
+        <div style={{marginTop:'.6rem'}}><Stale show={stale('synth')} text="You changed which cards you kept since these suggestions were made." action={<button className="btn btn-s btn-sm" disabled={busy.synth||!kept.length} onClick={()=>run('synth',{door:cf.brief.door,hunch:cf.brief.hunch,profile:cf.profile,keptCards:kept})}>Suggest again</button>}/></div>
         <p className="small" style={{margin:'.6rem 0'}}>{sy.message}</p>
         <div style={{display:'grid',gap:'.45rem'}}>{(sy.candidates||[]).map((c,i)=><div key={i} className={`opt ${cf.challengeChoice===i?'sel':''}`} onClick={()=>set(s=>({...s,challengeChoice:i}))}>
           <div className="t">{c.title}</div><div className="small muted">{c.why} {c.cards?.length?`(${c.cards.join(', ')})`:''}</div></div>)}</div>
@@ -689,7 +853,7 @@ function Act1({cf,set,busy,run,runMany,errors,openChat}){
 }
 
 /* ─── ACT 2 · WHAT WE'LL DO ─── */
-function Act2({cf,set,busy,run,runMany,errors,openChat,ijs}){
+function Act2({cf,set,busy,run,runMany,errors,openChat,ijs,stale}){
   const kept=keptCards(cf);
   const opt=(cf.ideation?.options||[]).find(o=>o.id===cf.chosenOption);
   const base={profile:cf.profile,brief:cf.brief,challenge:cf.challenge,keptCards:kept,pins:cf.pins};
@@ -708,6 +872,7 @@ function Act2({cf,set,busy,run,runMany,errors,openChat,ijs}){
     </div>
     {cf.ideation&&<div className="card">
       <AgentHead id="ideation" right={<button className="link" onClick={()=>openChat('ideation')}>Ask</button>}/>
+      <Stale show={stale('ideation')} text="Your challenge, kept pressures or own idea changed since these options were generated. New options also reset the lever tests and the Challenger's review." action={<button className="btn btn-s btn-sm" disabled={busy.ideation} onClick={()=>run('ideation',{...base,ownIdea:cf.ownIdea})}>Get new options</button>}/>
       {cf.ideation.intro&&<div className="quote">“{cf.ideation.intro}”</div>}
       <div style={{display:'grid',gap:'.45rem'}}>{(cf.ideation.options||[]).map(o=><div key={o.id} className={`opt ${cf.chosenOption===o.id?'sel':''}`} onClick={()=>set(s=>({...s,chosenOption:o.id,levers:{cost:null,wtp:null,mkt:null},leverMix:o.levers||[],challenger:null,answers:{},challengerReview:null,reviewRounds:0,vp:''}))}>
         <div className="row" style={{justifyContent:'space-between'}}><span className="t">{o.title}</span><span className="row">{(o.levers||[]).map(l=><span key={l} className="chip">{LEVERS[l]?.label.split(' (')[0]||l}</span>)}{o.teamIdea&&<span className="chip" style={{background:'#E1F3F7',color:'#0E7490'}}>your idea</span>}</span></div>
@@ -716,6 +881,7 @@ function Act2({cf,set,busy,run,runMany,errors,openChat,ijs}){
       </div>)}</div>
       {opt&&<div className="row" style={{marginTop:'.6rem'}}><button className="btn btn-p" disabled={leverIds.some(k=>busy[k])} onClick={()=>runMany(leverIds.map(k=>[k,{...base,option:opt}]),'strategy')}>{leversDone?'Test again':'Test with the lever agents'}</button></div>}
     </div>}
+    {opt&&<Stale show={stale('levers')&&!leverIds.some(k=>busy[k])} text="The chosen option or kept pressures changed since the lever agents tested it." action={<button className="btn btn-s btn-sm" onClick={()=>runMany(leverIds.map(k=>[k,{...base,option:opt}]),'strategy')}>Test again</button>}/>}
     {opt&&leverIds.some(k=>cf.levers[k]||busy[k]||errors[k])&&<div className="grid3" style={{marginBottom:'.9rem'}}>
       {leverIds.map(k=>{const L=cf.levers[k];return<div key={k} className="card">
         <AgentHead id={k} right={<button className="link" onClick={()=>openChat(k)}>Ask</button>}/>
@@ -737,6 +903,7 @@ function Act2({cf,set,busy,run,runMany,errors,openChat,ijs}){
       {busy.challenger&&<Loading id="challenger" what="looking for weak spots"/>}
       <ErrorLine msg={errors.challenger}/>
       {ch&&<>
+        <Stale show={stale('challenger')} text="Your option or lever mix changed since the Challenger Agent's review." action={<button className="btn btn-s btn-sm" disabled={busy.challenger} onClick={()=>run('challenger',{...base,option:opt,leverMix:cf.leverMix,levers:cf.levers})}>Challenge again</button>}/>
         {ch.intro&&<div className="quote">“{ch.intro}”</div>}
         <div style={{display:'grid',gap:'.5rem'}}>{(ch.objections||[]).map(o=>{const r=(rv?.reviews||[]).find(x=>x.id===o.id);return<div key={o.id} className="pc" style={{'--c':'#B42318',padding:'.55rem .7rem'}}>
           <div className="row" style={{justifyContent:'space-between'}}><b className="small">{o.id} · {o.text}</b>{r&&<span className={`chip ${r.status==='resolved'?'r-high':r.status==='partly'?'r-medium':'r-low'}`}>{r.status}</span>}</div>
@@ -758,7 +925,7 @@ function Act2({cf,set,busy,run,runMany,errors,openChat,ijs}){
 }
 
 /* ─── ACT 3 · WHY IT PAYS ─── */
-function Act3({cf,set,busy,run,errors,openChat,ijs}){
+function Act3({cf,set,busy,run,errors,openChat,ijs,stale}){
   const kept=keptCards(cf);
   const opt=(cf.ideation?.options||[]).find(o=>o.id===cf.chosenOption);
   const m=cf.model;const r=useMemo(()=>computeModel(m),[m]);
@@ -780,6 +947,7 @@ function Act3({cf,set,busy,run,errors,openChat,ijs}){
     <ActHead n={3} title={`NPV+ for ${opt?.title||'your initiative'}`} sub={cf.vp}/>
     {!m&&<div className="card"><button className="btn btn-p" disabled={busy.npv} onClick={()=>run('npv',base,null,'model')}>Build the NPV+ model</button>{busy.npv&&<Loading id="npv" what="building the model"/>}<ErrorLine msg={errors.npv}/></div>}
     {m&&r&&<>
+      <Stale show={stale('npv')&&!busy.npv} text="Earlier decisions changed since this model was built (kept pressures, option, levers or value proposition). Rebuilding replaces your slider positions and the CFO review." action={<button className="btn btn-s btn-sm" onClick={()=>run('npv',base,null,'model')}>Rebuild the model</button>}/>
       <div className="kpis">
         <div className="kpi"><div className="l">Conventional NPV</div><div className={`v ${r.conventional>=0?'pos':'neg'}`}>{money(r.conventional,cur)}</div><div className="s">costs only</div></div>
         <div className="kpi"><div className="l">NPV+</div><div className={`v ${r.npvPlus>=0?'pos':'neg'}`}>{money(r.npvPlus,cur)}</div><div className="s">with stakeholder value</div></div>
@@ -827,6 +995,7 @@ function Act3({cf,set,busy,run,errors,openChat,ijs}){
         {busy.cfo&&<Loading id="cfo" what="reviewing the case"/>}
         <ErrorLine msg={errors.cfo}/>
         {cfo&&<>
+          <div style={{marginTop:'.6rem'}}><Stale show={stale('cfo')&&!busy.cfo} text={cf.cfoRuns>=2?'The numbers changed since the CFO Agent’s last review, and both reviews are used. Mention the changes in your pitch.':'The numbers changed since the CFO Agent’s review.'} action={cf.cfoRuns<2?<button className="btn btn-s btn-sm" onClick={()=>run('cfo',{...base,model:m,results})}>Review again</button>:null}/></div>
           {cfo.intro&&<div className="quote" style={{marginTop:'.6rem'}}>“{cfo.intro}”</div>}
           <div style={{display:'grid',gap:'.45rem'}}>{(cfo.objections||[]).map(o=>{const st=cf.cfoStatus[o.id];return<div key={o.id} className="pc" style={{'--c':'#334155',padding:'.55rem .7rem',opacity:st?.65:1}}>
             <div className="row"><span className={`chip sev-${o.severity}`}>{o.severity}</span><b className="small">{o.text}</b>{st&&<span className="chip r-high">{st}</span>}</div>
@@ -847,7 +1016,7 @@ function Act3({cf,set,busy,run,errors,openChat,ijs}){
 }
 
 /* ─── ACT 4 · BOARDROOM ─── */
-function Act4({cf,set,busy,run,errors,setBusyKey,setErr}){
+function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
   const m=cf.model;const r=useMemo(()=>computeModel(m),[m]);const cur=m?.currency||'EUR';
   const kept=keptCards(cf);
   const opt=(cf.ideation?.options||[]).find(o=>o.id===cf.chosenOption);
@@ -884,15 +1053,18 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr}){
         version:'agentzero',groupName:cf.brief.team||cf.brief.org,members:cf.brief.members,industry:cf.profile?.sector||'',
         challengeName:cf.challenge?.title||'',challengeDesc:cf.challenge?.statement||'',lever:cf.leverMix.map(l=>LEVERS[l]?.label).join(' + '),
         stakeholders,benefitLines,npv5:r?r.npvPlus*1e6:0,npv10:r?r.npvPlus*1e6:0,capex:(parseFloat(m?.capex)||0)*1e6,rate:parseFloat(m?.wacc)||0,currency:cur,
-        pitch:ceo.pitch,consultantHtml:verdictHtml,reportHtml:cf.board?.html||'',agentzero:cf})});
+        pitch:ceo.pitch,consultantHtml:verdictHtml,reportHtml:cf.board?.html||'',presentationHtml:buildDeck(cf),agentzero:cf})});
       if(!resp.ok)throw new Error('Server error '+resp.status);
       const j=await resp.json();
       set(s=>({...s,submitted:true}));
-      setSubmitMsg(j.emailSent?'Submitted. Your instructor has received the board pack.':'Submitted and saved, but the email to your instructor failed: '+(j.emailError||'unknown error'));
-    }catch(e){setSubmitMsg('Could not submit: '+e.message);}
+      setSubmitMsg(j.emailSent?'Shared with Agent Zero: your board memo and presentation are on their way.':'Saved with Agent Zero, but the email could not be sent: '+(j.emailError||'unknown error'));
+    }catch(e){setSubmitMsg('Could not share: '+e.message);}
     setBusyKey('submit',false);
   };
   const v=ceo.verdict;const vc=v?.decision==='approve'?'#15803D':v?.decision==='pilot'?'#B26B00':'#DC2626';
+  const deckUrl=()=>URL.createObjectURL(new Blob([buildDeck(cf)],{type:'text/html'}));
+  const downloadDeck=()=>{const url=deckUrl();const a=document.createElement('a');a.href=url;a.download=`agentzero-${(cf.brief.team||cf.brief.org||'team').replace(/[^a-z0-9]+/gi,'-').toLowerCase()}.html`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);};
+  const openDeck=()=>{const url=deckUrl();const w=window.open(url,'_blank');if(!w)downloadDeck();setTimeout(()=>URL.revokeObjectURL(url),120000);};
   return<div>
     <Zero>{!ceo.dialogue.length?'The CEO and CFO Agents are ready. Give your pitch in a few sentences, typed or spoken. The CEO Agent asks up to three questions and may call a stakeholder agent as a witness.':!v?'Answer the CEO Agent’s questions, then ask for the verdict.':'You have the verdict. Prepare the board pack and submit; the real closing happens in class.'}</Zero>
     <ActHead n={4} title="Pitch to the CEO"/>
@@ -901,6 +1073,23 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr}){
       <div className="kpi"><div className="l">NPV+</div><div className={`v ${r.npvPlus>=0?'pos':'neg'}`}>{money(r.npvPlus,cur)}</div></div>
       <div className="kpi"><div className="l">Cost of inaction</div><div className="v neg">{money(r.inaction,cur)}</div></div>
       <div className="kpi"><div className="l">CFO verdict</div><div className="v" style={{fontSize:'1.05rem'}}>{cf.cfo?.verdict||'—'}</div></div>
+    </div>}
+    {!ceo.dialogue.length&&<div className="card">
+      <AgentHead id="facilitator" right={<span className="small muted">Pitch plan</span>}/>
+      {!cf.pitchPlan&&<p className="small muted" style={{marginBottom:'.5rem'}}>Before you face the CEO and CFO Agents, Agent Zero can lay out a two-minute storyline, the questions you are likely to get, and a draft pitch you can edit.</p>}
+      <Stale show={!!cf.pitchPlan&&stale('pitchplan')&&!busy.pitchplan} text="Your numbers or value proposition changed since this plan was made." action={<button className="btn btn-s btn-sm" onClick={()=>run('pitchplan',summary)}>Plan again</button>}/>
+      {!cf.pitchPlan&&<button className="btn btn-p" disabled={busy.pitchplan} onClick={()=>run('pitchplan',summary)}>Get a pitch plan from Agent Zero</button>}
+      {busy.pitchplan&&<Loading id="facilitator" what="planning your pitch"/>}
+      <ErrorLine msg={errors.pitchplan}/>
+      {cf.pitchPlan&&<>
+        {cf.pitchPlan.message&&<div className="quote">“{cf.pitchPlan.message}”</div>}
+        <div className="plan">{(cf.pitchPlan.storyline||[]).map((b,i)=><div key={i} className="beat"><div><b className="small">{b.beat}</b><div className="small">{b.say}</div>{b.evidence&&<div className="hint">Point to: {b.evidence}</div>}</div><span className="chip">{b.seconds}s</span></div>)}</div>
+        <div className="hint" style={{marginTop:'.3rem'}}>About {(cf.pitchPlan.storyline||[]).reduce((a,b)=>a+(parseFloat(b.seconds)||0),0)} seconds in total.</div>
+        {(cf.pitchPlan.likelyQuestions||[]).length>0&&<details style={{marginTop:'.6rem'}}><summary className="small" style={{cursor:'pointer',fontWeight:600}}>Questions to expect ({cf.pitchPlan.likelyQuestions.length})</summary>
+          {cf.pitchPlan.likelyQuestions.map((q,i)=><div key={i} className="qa small"><span className="chip">{q.from}</span> <b>{q.question}</b><div className="muted">{q.suggestedAnswer}</div></div>)}</details>}
+        {cf.pitchPlan.draftPitch&&<div style={{marginTop:'.6rem'}}><div className="lbl">Draft pitch</div><div className="small" style={{background:'var(--surface-2)',borderRadius:8,padding:'.5rem .7rem'}}>{cf.pitchPlan.draftPitch}</div>
+          <div className="row" style={{marginTop:'.4rem'}}><button className="btn btn-s btn-sm" onClick={()=>set(s=>({...s,ceo:{...s.ceo,pitch:s.pitchPlan.draftPitch}}))}>Use as our pitch</button><button className="link" disabled={busy.pitchplan} onClick={()=>run('pitchplan',summary)}>Plan again</button></div></div>}
+      </>}
     </div>}
     <div className="card">
       {!ceo.dialogue.length&&<>
@@ -919,6 +1108,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr}){
       {ceo.done&&!v&&<div style={{marginTop:'.6rem'}}><button className="btn btn-d" disabled={busy.ceo_verdict} onClick={()=>run('ceo_verdict',{...summary,pitch:ceo.pitch,dialogue:ceo.dialogue})}>Ask for the CEO Agent's verdict</button>{busy.ceo_verdict&&<Loading id="ceo" what="deciding"/>}<ErrorLine msg={errors.ceo_verdict}/></div>}
       {v&&<div className="verdict" style={{'--c':vc,marginTop:'.8rem'}}>
         <AgentHead id="ceo" right={<SpeakButton text={v.summary} agentId="ceo"/>}/>
+        <Stale show={stale('ceo')&&!busy.ceo_verdict} text="Your numbers or value proposition changed since this verdict." action={<button className="btn btn-s btn-sm" onClick={()=>run('ceo_verdict',{...summary,pitch:ceo.pitch,dialogue:ceo.dialogue})}>Ask for a new verdict</button>}/>
         <div style={{fontFamily:'var(--display)',fontSize:'1.2rem',fontWeight:600,color:vc,marginBottom:'.25rem'}}>{v.decision==='approve'?'Approved':v.decision==='pilot'?'Approved as a pilot, with conditions':'Returned for rework'}</div>
         <p className="small">{v.summary}</p>
         {(v.conditions||[]).length>0&&<ul className="small" style={{paddingLeft:'1.1rem',margin:'.35rem 0'}}>{v.conditions.map((c,i)=><li key={i}>{c}</li>)}</ul>}
@@ -932,9 +1122,14 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr}){
       <button className="btn btn-p" disabled={busy.boardpack} onClick={()=>run('boardpack',{...summary,ceoVerdict:v,dialogue:ceo.dialogue})}>{cf.board?'Write it again':'Prepare the board pack'}</button>
       {busy.boardpack&&<Loading id="npv" what="writing the memo"/>}
       <ErrorLine msg={errors.boardpack}/>
+      <Stale show={!!cf.board&&stale('board')&&!busy.boardpack} text="The case changed since this memo was written." action={<button className="btn btn-s btn-sm" onClick={()=>run('boardpack',{...summary,ceoVerdict:v,dialogue:ceo.dialogue})}>Write it again</button>}/>
       {cf.board?.html&&<div className="report" style={{marginTop:'.8rem'}} dangerouslySetInnerHTML={{__html:cf.board.html}}/>}
-      {cf.board?.html&&<Dock label="Decision 8" text={submitMsg||'Submit your case to your instructor.'} action={<button className="btn btn-d" disabled={busy.submit||cf.submitted} onClick={submit}>{cf.submitted?'✓ Submitted':busy.submit?'Submitting…':'Submit to instructor'}</button>}/>}
     </div>}
+    {v&&cf.board?.html&&<div className="deckcard">
+      <div style={{flex:1,minWidth:220}}><h2>Your board presentation</h2><p>An interactive deck built from your case: pressures, initiative, the NPV+ bridge, a live "what you need to believe" slider, and the verdicts. Use the arrow keys to present.</p></div>
+      <div className="row"><button className="btn btn-d btn-sm" onClick={openDeck}>Open presentation</button><button className="btn btn-s btn-sm" onClick={downloadDeck}>Download (.html)</button></div>
+    </div>}
+    {v&&cf.board?.html&&<Dock label="Decision 8" text={submitMsg||'Share your board memo and presentation with Agent Zero.'} action={<button className="btn btn-d" disabled={busy.submit||cf.submitted} onClick={submit}>{cf.submitted?'✓ Shared with Agent Zero':busy.submit?'Sharing…':'Share with Agent Zero'}</button>}/>}
   </div>;
 }
 
@@ -972,6 +1167,12 @@ function App(){
   const setErr=(k,v)=>setErrors(e=>({...e,[k]:v}));
 
   const store=(task,data)=>set(s=>{
+    const next=storeInner(s,task,data);
+    const k=FP_KEY[task];
+    return k?{...next,fp:{...(s.fp||{}),[k]:FP[k](s)}}:next;
+  });
+  const storeInner=(s,task,data)=>{
+    if(task==='pitchplan')return{...s,pitchPlan:data};
     if(task==='profiler')return{...s,profile:data,profileConfirmed:false};
     if(STAKE.includes(task)){const verdicts={...s.verdicts};(data.cards||[]).forEach(c=>{if(!verdicts[c.id])verdicts[c.id]='keep';});return{...s,pressures:{...s.pressures,[task]:data},verdicts};}
     if(task==='synth')return{...s,synth:data,challengeChoice:0};
@@ -991,7 +1192,7 @@ function App(){
     if(task==='ceo_verdict')return{...s,ceo:{...s.ceo,verdict:data}};
     if(task==='boardpack')return{...s,board:data};
     return s;
-  });
+  };
   const speakIntro=(task,data)=>{const txt=data?.intro||data?.message||(task==='ceo_verdict'?data?.summary:'');if(txt)maybeSpeak(txt,TASK_AGENT[task]||task);};
 
   const runInterjections=async(stage,newOutput)=>{
@@ -1050,7 +1251,9 @@ function App(){
   };
   const go=i=>{if(i<=cf.maxAct)set(s=>({...s,act:i}));};
   const toggleSpeak=on=>{_speakOn=on;setSpeakOn(on);try{localStorage.setItem(SPEAK_KEY,on?'on':'off');}catch(e){}if(!on&&TTS_OK)speechSynthesis.cancel();};
-  const props={cf,set,busy,run,runMany,errors,openChat:setChatWith,ijs,setBusyKey,setErr};
+  const stale=k=>isStale(cf,k);
+  const staleInAct=i=>STALE_BY_ACT[i].some(stale);
+  const props={cf,set,busy,run,runMany,errors,openChat:setChatWith,ijs,setBusyKey,setErr,stale};
   const Acts=[Act0,Act1,Act2,Act3,Act4];const Cur=Acts[cf.act]||Act0;
   const left=Math.max(0,budget.budget-budget.used);
 
@@ -1059,7 +1262,7 @@ function App(){
       <div className="brand"><span className="mark">0</span><div><b>AgentZero</b><small>Sustainability Strategy Compass</small></div></div>
       <div className="side-lbl">Acts</div>
       <nav className="acts-list" aria-label="Acts">{ACTS.map(([t,q],i)=><button key={i} className={`actrow ${cf.act===i?'on':''} ${i<cf.maxAct?'done':''}`} disabled={i>cf.maxAct} onClick={()=>go(i)} aria-current={cf.act===i?'step':undefined}>
-        <span className="actnum">{i<cf.maxAct?'✓':i}</span><span><span className="at">{t}</span><br/><span className="aq">{q}</span></span></button>)}</nav>
+        <span className="actnum">{i<cf.maxAct?'✓':i}</span><span><span className="at">{t}</span>{staleInAct(i)&&<span className="stale-dot" title="Something in this act needs refreshing"/>}<br/><span className="aq">{q}</span></span></button>)}</nav>
       <div className="panel-list" aria-label="Agent panel">
         {GROUPS.map(([g,ids])=><React.Fragment key={g}><div className="side-lbl panel-group-lbl">{g}</div>{ids.map(id=><button key={id} className="agrow" onClick={()=>setChatWith(id)} title={`Ask the ${AGENTS[id].name}`}><Avatar id={id}/><span>{AGENTS[id].name}</span>{agentStatus(id)}</button>)}</React.Fragment>)}
       </div>

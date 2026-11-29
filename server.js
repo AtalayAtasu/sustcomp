@@ -395,6 +395,13 @@ app.get('/admin/submissions/:id/report', requireAdmin, async (req, res) => {
   }));
 });
 
+// Submissions — AgentZero presentation deck
+app.get('/admin/submissions/:id/presentation', requireAdmin, async (req, res) => {
+  const r = await pool.query(`SELECT extended_data->>'presentationHtml' AS html FROM submissions WHERE id = $1`, [req.params.id]);
+  if (!r.rows[0] || !r.rows[0].html) return res.status(404).send('No presentation for this submission.');
+  res.type('html').send(r.rows[0].html);
+});
+
 // Submissions — view complete submission
 app.get('/admin/submissions/:id/complete', requireAdmin, async (req, res) => {
   const r = await pool.query('SELECT * FROM submissions WHERE id = $1', [req.params.id]);
@@ -976,6 +983,7 @@ tr:nth-child(even) td{background:#F8FAFC}
 }
 
 async function sendEmail(d) {
+  const isAZ = d.version === 'agentzero';
   const activeSth = (d.stakeholders || []).filter(s => s.on);
   const esc = s => (s || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -1058,7 +1066,9 @@ async function sendEmail(d) {
     </table>
 
     <div style="margin-top:20px;padding:12px 16px;background:#EEF6FB;border-left:4px solid #4AABE8;border-radius:0 6px 6px 0;font-size:0.8rem;color:#334">
-      The full AI-generated CFO Report is attached as an HTML file. Open in any browser, then File → Print → Save as PDF for a formatted copy.
+      ${isAZ
+        ? 'The board memo and the team\'s interactive presentation are attached as HTML files. Open them in any browser; use the arrow keys to move through the presentation.'
+        : 'The full AI-generated CFO Report is attached as an HTML file. Open in any browser, then File → Print → Save as PDF for a formatted copy.'}
     </div>
   </div>
 
@@ -1077,19 +1087,23 @@ async function sendEmail(d) {
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      from:    'SustComp <onboarding@resend.dev>',
+      from:    isAZ ? 'AgentZero <onboarding@resend.dev>' : 'SustComp <onboarding@resend.dev>',
       to:      ['atalay.atasu@googlemail.com'],
-      subject: `[SustComp] ${d.cohortName || 'No cohort'} — ${d.groupName || d.username} — ${d.challengeName || 'Submission'}`,
+      subject: `[${isAZ ? 'AgentZero' : 'SustComp'}] ${d.cohortName || 'No cohort'} — ${d.groupName || d.username} — ${d.challengeName || 'Submission'}`,
       html:    body,
       attachments: [
         {
-          filename: `cfo-report-${d.username}-${Date.now()}.html`,
+          filename: `${isAZ ? 'board-memo' : 'cfo-report'}-${d.username}-${Date.now()}.html`,
           content:  Buffer.from(buildReportDoc(d)).toString('base64')
         },
-        {
+        ...(isAZ && d.presentationHtml ? [{
+          filename: `presentation-${d.username}-${Date.now()}.html`,
+          content:  Buffer.from(d.presentationHtml).toString('base64')
+        }] : []),
+        ...(isAZ ? [] : [{
           filename: `complete-submission-${d.username}-${Date.now()}.html`,
           content:  Buffer.from(buildCompleteDoc(d)).toString('base64')
-        }
+        }])
       ]
     })
   });
@@ -1281,7 +1295,8 @@ function adminHTML(cohorts, users, submissions, msg) {
       ? `<span style="background:#7C3AED;color:white;border-radius:10px;font-size:0.65rem;padding:1px 7px;font-weight:600;margin-left:5px">Extended</span>`
       : `<span style="background:#0070CC;color:white;border-radius:10px;font-size:0.65rem;padding:1px 7px;font-weight:600;margin-left:5px">Basic</span>`;
     const completeLink = isAgentic
-      ? `<a href="/admin/submissions/${s.id}/report" target="_blank" class="view-link" style="background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;border-radius:4px;padding:2px 8px;text-decoration:none;font-size:0.75rem">Board pack →</a>`
+      ? `<a href="/admin/submissions/${s.id}/report" target="_blank" class="view-link" style="background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;border-radius:4px;padding:2px 8px;text-decoration:none;font-size:0.75rem">Memo →</a>
+         <a href="/admin/submissions/${s.id}/presentation" target="_blank" class="view-link" style="background:#E1F3F7;color:#0E7490;border:1px solid #A5DCE8;border-radius:4px;padding:2px 8px;text-decoration:none;font-size:0.75rem">Deck →</a>`
       : isExt
       ? `<a href="/admin/submissions/${s.id}/complete-ext" target="_blank" class="view-link" style="background:#F3E8FF;color:#7C3AED;border:1px solid #C4B5FD;border-radius:4px;padding:2px 8px;text-decoration:none;font-size:0.75rem">Complete →</a>`
       : `<a href="/admin/submissions/${s.id}/complete" target="_blank" class="view-link" style="background:#E8F5E9;color:#2E7D32;border:1px solid #A5D6A7;border-radius:4px;padding:2px 8px;text-decoration:none;font-size:0.75rem">Complete →</a>`;
