@@ -338,7 +338,7 @@ function deckInput(cf){
   return{brief:{team:cf.brief.team,org:cf.brief.org,disguised:cf.brief.disguised},challenge:cf.challenge,option:opt?{title:opt.title,valueProposition:opt.valueProposition}:null,valueProposition:cf.vp,
     keptCards:keptCards(cf).map(c=>({id:c.id,agent:AGENTS[c.agent].role,title:c.title,horizon:c.horizon,magnitude:c.magnitude,tier:c.tier})),
     challenger:(cf.challenger?.objections||[]).map(o=>({objection:o.text,teamAnswer:cf.answers[o.id]||'',status:(cf.challengerReview?.reviews||[]).find(x=>x.id===o.id)?.status||'open'})),
-    results:r?{currency:cur,conventionalNPV:money(r.conventional,cur),npvPlus:money(r.npvPlus,cur),costOfInaction:money(r.inaction,cur),horizonYears:m.horizon,wacc:m.wacc,keyDriver:r.keyDriver?.label,breakeven:r.breakeven}:null,
+    results:r?{currency:cur,conventionalNPV:money(r.conventional,cur),npvPlus:money(r.npvPlus,cur),costOfInaction:money(r.inaction,cur),ofWhichAvoidedAndInNpvPlus:money(r.avoidedPV,cur),horizonYears:m.horizon,wacc:m.wacc,keyDriver:r.keyDriver?.label,breakeven:r.breakeven}:null,
     drivers:m?m.drivers.filter(d=>d.included!==false).map(d=>({id:d.id,label:d.label,stakeholder:d.stakeholder==='project'?'project':AGENTS[d.stakeholder]?.role,presentValue:r?money(r.pv(d),cur):null,avoidedLoss:!!d.avoided})):[],
     upside:m?.upside||[],cfo:cf.cfo?{verdict:cf.cfo.verdict,verdictText:cf.cfo.verdictText,objections:(cf.cfo.objections||[]).map(o=>({severity:o.severity,text:o.text,status:cf.cfoStatus[o.id]||'open'}))}:null,
     ceoVerdict:vd?{decision:vd.decision,summary:vd.summary,conditions:vd.conditions,milestone:vd.milestone,debateQuestion:vd.debateQuestion}:null};
@@ -364,7 +364,7 @@ function buildDeck(cf){
     slide('',`<div class="eyebrow anim">We stress-tested it</div><h2 class="anim">${esc(pick('stress','headline')||'Three ways this could fail, and our answers')}</h2><div class="stack">${items.join('')}</div>`);
   }
   if(m&&r){
-    slide('',`<div class="eyebrow anim">The NPV+ bridge</div>${pick('bridge','headline')?`<h2 class="anim sm">${esc(D.bridge.headline)}</h2>`:''}<div class="kpis anim"><div><span>Conventional NPV</span><b class="${r.conventional>=0?'p':'n'}">${esc(money(r.conventional,cur))}</b></div><div><span>NPV+</span><b class="${r.npvPlus>=0?'p':'n'}">${esc(money(r.npvPlus,cur))}</b></div><div><span>Cost of inaction</span><b class="n">${esc(money(r.inaction,cur))}</b></div><div><span>Horizon · WACC</span><b>${esc(m.horizon)}y · ${esc(m.wacc)}%</b></div></div><div class="anim chart">${deckWaterfall(m,r,dLabel)}</div>`);
+    slide('',`<div class="eyebrow anim">The NPV+ bridge</div>${pick('bridge','headline')?`<h2 class="anim sm">${esc(D.bridge.headline)}</h2>`:''}<div class="kpis anim"><div><span>Conventional NPV</span><b class="${r.conventional>=0?'p':'n'}">${esc(money(r.conventional,cur))}</b></div><div><span>NPV+</span><b class="${r.npvPlus>=0?'p':'n'}">${esc(money(r.npvPlus,cur))}</b></div><div><span>Cost of inaction</span><b class="n">${esc(money(r.inaction,cur))}</b><em>${esc(inactionNote(r,cur))}</em></div><div><span>Horizon · WACC</span><b>${esc(m.horizon)}y · ${esc(m.wacc)}%</b></div></div><div class="anim chart">${deckWaterfall(m,r,dLabel)}</div>`);
     const kd=r.keyDriver;
     if(kd){
       const u=unitValue(kd,m);const unit=kd.kind==='abs'?'m':'%';const lo=Math.min(parseFloat(kd.low)||0,parseFloat(kd.high)||0),hi=Math.max(parseFloat(kd.low)||0,parseFloat(kd.high)||0);
@@ -417,6 +417,7 @@ svg{width:100%;height:auto;display:block}
 .kpis div{background:#111D2B;border:1px solid #1F3045;border-radius:calc(var(--u)*1);padding:calc(var(--u)*1) calc(var(--u)*1.2)}
 .kpis span{display:block;font-size:calc(var(--u)*1);letter-spacing:.08em;text-transform:uppercase;color:#7D8FA5}
 .kpis b{font-family:'Space Grotesk',sans-serif;font-size:calc(var(--u)*2.6)}
+.kpis em{display:block;font-style:normal;font-size:calc(var(--u)*.95);color:#93A4B8;line-height:1.3;margin-top:calc(var(--u)*.2)}
 .p{color:#4ADE80}.n{color:#F87171}
 .stack{display:grid;gap:calc(var(--u)*1)}
 .obj{background:#111D2B;border:1px solid #1F3045;border-radius:calc(var(--u)*1);padding:calc(var(--u)*1) calc(var(--u)*1.3)}
@@ -491,6 +492,9 @@ function unitValue(d,m){
   return 1;
 }
 const annualOf=(d,m,v)=>unitValue(d,m)*(v===undefined?(parseFloat(d.value)||0):v);
+const isAvoided=d=>!!d.avoided||/^avoided loss/i.test(d.label||'');
+// One line saying how much of the cost of inaction is already inside NPV+.
+function inactionNote(r,cur){return r.avoidedPV>0?`${money(r.avoidedPV,cur)} of it is avoided by acting and already counted in NPV+`:'not counted in NPV+';}
 function computeModel(m){
   if(!m)return null;
   const A=af(m.wacc,parseInt(m.horizon)||5);
@@ -505,7 +509,8 @@ function computeModel(m){
   let breakeven=null;
   if(kd){const u=unitValue(kd,m);if(u!==0){const cur=parseFloat(kd.value)||0;const base=kd.included===false?npvPlus+annualOf(kd,m)*A:npvPlus;breakeven=cur-base/(A*u);}}
   const sens=inc.map(d=>{const lo=parseFloat(d.low)||0,hi=parseFloat(d.high)||0;return{id:d.id,label:d.label,stakeholder:d.stakeholder,lo:npvPlus+(annualOf(d,m,lo)-annualOf(d,m))*A,hi:npvPlus+(annualOf(d,m,hi)-annualOf(d,m))*A};}).sort((a,b)=>Math.abs(b.hi-b.lo)-Math.abs(a.hi-a.lo));
-  return{A,capex,conventional,plusSum,npvPlus,inaction,breakeven,keyDriver:kd,sens,pv};
+  const avoidedPV=inc.filter(isAvoided).reduce((a,d)=>a+pv(d),0);
+  return{A,capex,conventional,plusSum,npvPlus,inaction,avoidedPV,breakeven,keyDriver:kd,sens,pv};
 }
 
 /* ─── VOICE: SPEECH-TO-TEXT ─── */
@@ -973,7 +978,7 @@ function Act3({cf,set,busy,run,errors,openChat,ijs,stale}){
   const ud=(id,k,v)=>set(s=>({...s,model:{...s.model,drivers:s.model.drivers.map(d=>d.id===id?{...d,[k]:v}:d)}}));
   const base={profile:cf.profile,challenge:cf.challenge,option:opt,leverMix:cf.leverMix,levers:cf.levers,keptCards:kept,pins:cf.pins,valueProposition:cf.vp,challengerReview:cf.challengerReview};
   const cfo=cf.cfo;
-  const results=r?{conventionalNPV:r.conventional,npvPlus:r.npvPlus,costOfInactionPV:r.inaction,breakeven:r.breakeven,keyDriver:r.keyDriver?.label}:null;
+  const results=r?{conventionalNPV:r.conventional,npvPlus:r.npvPlus,costOfInactionPV:r.inaction,avoidedLossInNpvPlusPV:r.avoidedPV,breakeven:r.breakeven,keyDriver:r.keyDriver?.label}:null;
   const blockingOpen=(cfo?.objections||[]).some(o=>o.severity==='blocking'&&!cf.cfoStatus[o.id]);
   const applySuggestion=o=>{
     const sg=o.suggestion||{};
@@ -990,7 +995,7 @@ function Act3({cf,set,busy,run,errors,openChat,ijs,stale}){
       <div className="kpis">
         <div className="kpi"><div className="l">Conventional NPV</div><div className={`v ${r.conventional>=0?'pos':'neg'}`}>{money(r.conventional,cur)}</div><div className="s">costs only</div></div>
         <div className="kpi"><div className="l">NPV+</div><div className={`v ${r.npvPlus>=0?'pos':'neg'}`}>{money(r.npvPlus,cur)}</div><div className="s">with stakeholder value</div></div>
-        <div className="kpi"><div className="l">Cost of inaction</div><div className="v neg">{money(r.inaction,cur)}</div><div className="s">if you don't act</div></div>
+        <div className="kpi"><div className="l">Cost of inaction</div><div className="v neg">{money(r.inaction,cur)}</div><div className="s">if you don't act · {inactionNote(r,cur)}</div></div>
         <div className="kpi"><div className="l">Break-even</div><div className="v">{r.keyDriver&&r.breakeven!==null?`${r.breakeven.toFixed(r.keyDriver.kind==='abs'?1:2)}${r.keyDriver.kind==='abs'?'m':'%'}`:'—'}</div><div className="s">{r.keyDriver?.label||'key driver'}</div></div>
       </div>
       <div className="card">
@@ -1063,7 +1068,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
   const [reply,setReply]=useState('');
   const [submitMsg,setSubmitMsg]=useState('');
   const summary={brief:{team:cf.brief.team,org:cf.brief.org,scope:cf.brief.scope,disguised:cf.brief.disguised},profile:cf.profile,challenge:cf.challenge,option:opt,leverMix:cf.leverMix,valueProposition:cf.vp,
-    results:r?{conventionalNPV:r.conventional,npvPlus:r.npvPlus,costOfInactionPV:r.inaction,breakeven:r.breakeven,keyDriver:r.keyDriver?.label,currency:cur}:null,
+    results:r?{conventionalNPV:r.conventional,npvPlus:r.npvPlus,costOfInactionPV:r.inaction,avoidedLossInNpvPlusPV:r.avoidedPV,breakeven:r.breakeven,keyDriver:r.keyDriver?.label,currency:cur}:null,
     drivers:m?m.drivers.filter(d=>d.included!==false).map(d=>({label:d.label,stakeholder:d.stakeholder,value:d.value,kind:d.kind,tier:d.tier,annual:annualOf(d,m),pv:r?r.pv(d):null})):[],
     upside:m?m.upside:[],cfo:cf.cfo?{verdict:cf.cfo.verdict,objections:(cf.cfo.objections||[]).map(o=>({...o,status:cf.cfoStatus[o.id]||'open'}))}:null,keptCards:kept.map(c=>({id:c.id,agent:c.agent,title:c.title,tier:c.tier})),pins:cf.pins};
   const ask=async(text)=>{
@@ -1110,7 +1115,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
     {r&&<div className="kpis">
       <div className="kpi"><div className="l">Conventional NPV</div><div className={`v ${r.conventional>=0?'pos':'neg'}`}>{money(r.conventional,cur)}</div></div>
       <div className="kpi"><div className="l">NPV+</div><div className={`v ${r.npvPlus>=0?'pos':'neg'}`}>{money(r.npvPlus,cur)}</div></div>
-      <div className="kpi"><div className="l">Cost of inaction</div><div className="v neg">{money(r.inaction,cur)}</div></div>
+      <div className="kpi"><div className="l">Cost of inaction</div><div className="v neg">{money(r.inaction,cur)}</div><div className="s">{inactionNote(r,cur)}</div></div>
       <div className="kpi"><div className="l">CFO verdict</div><div className="v" style={{fontSize:'1.05rem'}}>{cf.cfo?.verdict||'—'}</div></div>
     </div>}
     {!ceo.dialogue.length&&<div className="card">
