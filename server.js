@@ -66,6 +66,8 @@ async function initDB() {
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS version        TEXT DEFAULT 'basic'`);
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS extended_data  JSONB DEFAULT NULL`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS product TEXT DEFAULT 'sustcomp'`);
+  // Admin-set passwords are also kept readable so the admin can look them up (admin page only).
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_plain TEXT`);
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS email_status   TEXT DEFAULT 'pending'`);
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS email_error    TEXT DEFAULT ''`);
   await pool.query(`
@@ -325,9 +327,9 @@ app.post('/admin/users', requireAdmin, async (req, res) => {
   try {
     const hash = await bcrypt.hash(password, 10);
     await pool.query(
-      `INSERT INTO users (username, password_hash, cohort_id, expires_at, product)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [username.trim(), hash, cohort_id || null, expires_at, product === 'agentzero' ? 'agentzero' : 'sustcomp']);
+      `INSERT INTO users (username, password_hash, cohort_id, expires_at, product, password_plain)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [username.trim(), hash, cohort_id || null, expires_at, product === 'agentzero' ? 'agentzero' : 'sustcomp', password]);
     res.redirect('/admin?msg=User+created+successfully');
   } catch (e) {
     res.redirect('/admin?msg=' + encodeURIComponent('Error: ' + e.message));
@@ -338,6 +340,27 @@ app.post('/admin/users', requireAdmin, async (req, res) => {
 app.post('/admin/users/:id/delete', requireAdmin, async (req, res) => {
   await pool.query('DELETE FROM users WHERE id = $1', [req.params.id]);
   res.redirect('/admin?msg=User+deleted');
+});
+
+// Users — set a new password (stored hashed for sign-in, and readable for the admin)
+app.post('/admin/users/:id/password', requireAdmin, async (req, res) => {
+  const password = (req.body.password || '').trim();
+  if (!password) return res.redirect('/admin?msg=' + encodeURIComponent('Enter a new password first'));
+  const hash = await bcrypt.hash(password, 10);
+  await pool.query('UPDATE users SET password_hash=$1, password_plain=$2 WHERE id=$3', [hash, password, req.params.id]);
+  res.redirect('/admin?msg=' + encodeURIComponent('Password updated'));
+});
+
+// Users — change the expiry date (a new date, or extend by N days from the later of now and the current expiry)
+app.post('/admin/users/:id/expiry', requireAdmin, async (req, res) => {
+  const days = parseInt(req.body.add_days, 10);
+  if (days > 0) {
+    await pool.query(`UPDATE users SET expires_at = GREATEST(expires_at, NOW()) + make_interval(days => $1::int) WHERE id=$2`, [days, req.params.id]);
+    return res.redirect('/admin?msg=' + encodeURIComponent(`Access extended by ${days} days`));
+  }
+  if (!req.body.expires_at) return res.redirect('/admin?msg=' + encodeURIComponent('Pick a new expiry date first'));
+  await pool.query('UPDATE users SET expires_at=$1 WHERE id=$2', [req.body.expires_at, req.params.id]);
+  res.redirect('/admin?msg=' + encodeURIComponent('Expiry date updated'));
 });
 
 // Users — switch which product the account signs in to
@@ -1221,6 +1244,9 @@ function statusBadge(expiresAt, lastLogin) {
   return `<span style="background:#DCFCE7;color:#166534;padding:2px 8px;border-radius:20px;font-size:0.7rem;font-weight:600">Active</span>`;
 }
 
+function htmlEsc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
 function fmtDt(ts) {
   if (!ts) return '—';
   return new Date(ts).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' });
@@ -1263,7 +1289,23 @@ function adminHTML(cohorts, users, submissions, msg) {
           <button type="submit" title="Switch which product this account signs in to" style="background:none;border:none;color:#0070CC;cursor:pointer;font-size:0.68rem;text-decoration:underline;padding:0;font-family:inherit">switch</button>
         </form></td>
       <td>${u.cohort_name || '<span style="color:#ccc">—</span>'}</td>
-      <td>${fmtDt(u.expires_at)}</td>
+      <td style="white-space:nowrap">${u.password_plain
+          ? `<code style="font-size:0.75rem;background:#F3F6FA;padding:1px 5px;border-radius:4px">${htmlEsc(u.password_plain)}</code>`
+          : '<span style="color:#aaa;font-size:0.72rem" title="Set before passwords were stored readably. Set a new one to see it.">not stored</span>'}
+        <form method="POST" action="/admin/users/${u.id}/password" style="display:flex;gap:4px;margin-top:3px"
+              onsubmit="return confirm('Set a new password for ${u.username}? Their old password stops working.')">
+          <input type="text" name="password" placeholder="New password" required style="width:110px;font-size:0.72rem;padding:2px 5px;border:1px solid #ddd;border-radius:4px">
+          <button type="submit" style="font-size:0.68rem;padding:2px 7px;border:1px solid #0070CC;background:white;color:#0070CC;border-radius:4px;cursor:pointer">Set</button>
+        </form></td>
+      <td style="white-space:nowrap">${fmtDt(u.expires_at)}
+        <form method="POST" action="/admin/users/${u.id}/expiry" style="display:flex;gap:3px;margin-top:3px">
+          <button type="submit" name="add_days" value="7" title="Extend 7 days from the later of now and the current expiry" style="font-size:0.68rem;padding:2px 6px;border:1px solid #2E7D32;background:white;color:#2E7D32;border-radius:4px;cursor:pointer">+7d</button>
+          <button type="submit" name="add_days" value="30" title="Extend 30 days from the later of now and the current expiry" style="font-size:0.68rem;padding:2px 6px;border:1px solid #2E7D32;background:white;color:#2E7D32;border-radius:4px;cursor:pointer">+30d</button>
+        </form>
+        <form method="POST" action="/admin/users/${u.id}/expiry" style="display:flex;gap:3px;margin-top:3px">
+          <input type="datetime-local" name="expires_at" value="${new Date(u.expires_at).toISOString().slice(0, 16)}" style="font-size:0.68rem;padding:1px 3px;border:1px solid #ddd;border-radius:4px;width:150px">
+          <button type="submit" style="font-size:0.68rem;padding:2px 6px;border:1px solid #2E7D32;background:white;color:#2E7D32;border-radius:4px;cursor:pointer">Set</button>
+        </form></td>
       <td>${fmtDt(u.last_login)}</td>
       <td>${statusBadge(u.expires_at, u.last_login)}</td>
       <td style="font-variant-numeric:tabular-nums;white-space:nowrap" title="AgentZero: ${u.ai_calls || 0} AI calls">${Number(u.ai_cost) > 0 ? '$' + Number(u.ai_cost).toFixed(2) : '<span style="color:#ccc">—</span>'}</td>
@@ -1284,7 +1326,7 @@ function adminHTML(cohorts, users, submissions, msg) {
           <button type="submit" class="del-btn">Delete</button>
         </form>
       </td>
-    </tr>`).join('') || `<tr><td colspan="7" class="empty">No users yet</td></tr>`;
+    </tr>`).join('') || `<tr><td colspan="8" class="empty">No users yet</td></tr>`;
 
   const subRows = submissions.map(s => {
     const isExt = s.version === 'extended';
@@ -1447,7 +1489,7 @@ function adminHTML(cohorts, users, submissions, msg) {
     <div class="section-title">All users</div>
     <table>
       <thead><tr>
-        <th>Username</th><th>Cohort</th><th>Expires</th><th>Last login</th><th>Status</th><th title="AI cost logged by AgentZero">AI cost</th><th></th>
+        <th>Username</th><th>Cohort</th><th>Password</th><th>Expires</th><th>Last login</th><th>Status</th><th title="AI cost logged by AgentZero">AI cost</th><th></th>
       </tr></thead>
       <tbody>${userRows}</tbody>
     </table>
