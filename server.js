@@ -3,6 +3,7 @@ const express  = require('express');
 const session  = require('express-session');
 const { Pool } = require('pg');
 const bcrypt   = require('bcryptjs');
+const agents   = require('./agents');
 // nodemailer removed — using Resend HTTP API instead (SMTP blocked on Render)
 const path     = require('path');
 const fs       = require('fs');
@@ -83,6 +84,30 @@ async function initDB() {
       user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       state      JSONB,
       updated_at TIMESTAMPTZ DEFAULT NOW()
+    )`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS drafts_agentic (
+      user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      state      JSONB,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS agent_usage (
+      id            SERIAL PRIMARY KEY,
+      user_id       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      username      TEXT,
+      version       TEXT,
+      agent         TEXT,
+      kind          TEXT,
+      input_tokens  INTEGER DEFAULT 0,
+      output_tokens INTEGER DEFAULT 0,
+      cache_read    INTEGER DEFAULT 0,
+      cache_write   INTEGER DEFAULT 0,
+      web_searches  INTEGER DEFAULT 0,
+      cost_usd      NUMERIC(10,4) DEFAULT 0,
+      ok            BOOLEAN DEFAULT TRUE,
+      created_at    TIMESTAMPTZ DEFAULT NOW()
     )`);
   console.log('Database ready');
 }
@@ -214,7 +239,9 @@ app.get('/admin', requireAdmin, async (req, res) => {
         LEFT JOIN users u ON u.cohort_id = c.id
         GROUP BY c.id ORDER BY c.created_at DESC`),
       pool.query(`
-        SELECT u.*, c.name AS cohort_name
+        SELECT u.*, c.name AS cohort_name,
+          (SELECT COALESCE(SUM(a.cost_usd),0) FROM agent_usage a WHERE a.user_id = u.id) AS ai_cost,
+          (SELECT COUNT(*) FROM agent_usage a WHERE a.user_id = u.id)::int AS ai_calls
         FROM users u
         LEFT JOIN cohorts c ON u.cohort_id = c.id
         ORDER BY u.created_at DESC`),
@@ -273,7 +300,7 @@ app.post('/admin/users/:id/delete', requireAdmin, async (req, res) => {
 
 // Users — reset progress (clears draft, leaves account + submissions intact)
 app.post('/admin/users/:id/reset', requireAdmin, async (req, res) => {
-  const tables = { basic: ['drafts'], extended: ['drafts_ext'], voice: ['drafts_voice'], all: ['drafts', 'drafts_ext', 'drafts_voice'] };
+  const tables = { basic: ['drafts'], extended: ['drafts_ext'], voice: ['drafts_voice'], agentic: ['drafts_agentic'], all: ['drafts', 'drafts_ext', 'drafts_voice', 'drafts_agentic'] };
   const which = tables[req.body.version] ? req.body.version : 'basic';
   for (const t of tables[which]) await pool.query(`DELETE FROM ${t} WHERE user_id=$1`, [req.params.id]);
   res.redirect('/admin?msg=' + encodeURIComponent(`User progress reset (${which === 'all' ? 'all versions' : which})`));
@@ -287,16 +314,18 @@ app.get('/admin/draft/:username', requireAdmin, async (req, res) => {
     return res.status(404).json({ error: 'User not found', available_usernames: all.rows.map(r=>r.username) });
   }
   const uid = u.rows[0].id;
-  const [basic, ext, voice] = await Promise.all([
+  const [basic, ext, voice, agentic] = await Promise.all([
     pool.query('SELECT state, updated_at FROM drafts WHERE user_id=$1', [uid]),
     pool.query('SELECT state, updated_at FROM drafts_ext WHERE user_id=$1', [uid]),
     pool.query('SELECT state, updated_at FROM drafts_voice WHERE user_id=$1', [uid]),
+    pool.query('SELECT state, updated_at FROM drafts_agentic WHERE user_id=$1', [uid]),
   ]);
   res.json({
     username: req.params.username,
     basic:  basic.rows[0]  ? { updated_at: basic.rows[0].updated_at,  step: basic.rows[0].state?.step,  keys: Object.keys(basic.rows[0].state?.st  || {}) } : null,
     ext:    ext.rows[0]    ? { updated_at: ext.rows[0].updated_at,    step: ext.rows[0].state?.step,    keys: Object.keys(ext.rows[0].state?.st    || {}) } : null,
     voice:  voice.rows[0]  ? { updated_at: voice.rows[0].updated_at,  step: voice.rows[0].state?.step,  keys: Object.keys(voice.rows[0].state?.st  || {}) } : null,
+    agentic: agentic.rows[0] ? { updated_at: agentic.rows[0].updated_at, act: agentic.rows[0].state?.act, keys: Object.keys(agentic.rows[0].state || {}) } : null,
   });
 });
 
@@ -387,10 +416,10 @@ app.post('/admin/submissions/:id/delete', requireAdmin, async (req, res) => {
 
 // ── MAIN APP ───────────────────────────────────────────────────────────────
 
-function serveApp(file, req, res) {
+function serveApp(file, req, res, opts = {}) {
   const html = fs.readFileSync(path.join(__dirname, file), 'utf8');
   const script = `<script>
-    window.__API_KEY__   = ${JSON.stringify(req.session.user.apiKey)};
+    window.__API_KEY__   = ${opts.noKey ? '""' : JSON.stringify(req.session.user.apiKey)};
     window.__USERNAME__  = ${JSON.stringify(req.session.user.username)};
     window.__COHORT__    = ${JSON.stringify(req.session.user.cohortName)};
     window.__EXPIRES__   = ${JSON.stringify(req.session.user.expiresAt)};
@@ -402,6 +431,7 @@ app.get('/',        requireLogin, (req, res) => res.send(landingHTML(req.session
 app.get('/basic',   requireLogin, (req, res) => serveApp('app.html',          req, res));
 app.get('/extended',requireLogin, (req, res) => serveApp('app-extended.html', req, res));
 app.get('/voice',   requireLogin, (req, res) => serveApp('app-voice.html',    req, res));
+app.get('/agentic', requireLogin, (req, res) => serveApp('app-agentic.html',  req, res, { noKey: true }));
 
 // ── SUBMIT API ─────────────────────────────────────────────────────────────
 
@@ -463,6 +493,92 @@ app.put('/api/draft/voice', requireLogin, async (req, res) => {
   } catch (e) { res.json({ ok: false }); }
 });
 
+// ── AGENTIC VERSION ───────────────────────────────────────────────────────
+// Agents run server-side with the cohort key; the browser never sees the key or the prompts.
+
+app.get('/api/draft/agentic', requireLogin, async (req, res) => {
+  try {
+    const r = await pool.query('SELECT state FROM drafts_agentic WHERE user_id=$1', [req.session.user.id]);
+    res.json(r.rows[0] ? { state: r.rows[0].state } : {});
+  } catch (e) { res.json({}); }
+});
+
+app.put('/api/draft/agentic', requireLogin, async (req, res) => {
+  try {
+    await pool.query(
+      `INSERT INTO drafts_agentic(user_id, state, updated_at) VALUES($1,$2,NOW())
+       ON CONFLICT(user_id) DO UPDATE SET state=$2, updated_at=NOW()`,
+      [req.session.user.id, JSON.stringify(req.body)]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.json({ ok: false }); }
+});
+
+const CHAT_BUDGET = 30;
+
+// Side-chat questions used since this team's current agentic draft was started.
+async function chatsUsed(userId) {
+  const r = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM agent_usage
+     WHERE user_id=$1 AND kind='chat'
+       AND created_at >= COALESCE((SELECT created_at FROM drafts_agentic WHERE user_id=$1), NOW())`,
+    [userId]);
+  return r.rows[0].n;
+}
+
+async function logUsage(user, agent, kind, usage, ok) {
+  const u = usage || {};
+  try {
+    await pool.query(
+      `INSERT INTO agent_usage(user_id, username, version, agent, kind, input_tokens, output_tokens, cache_read, cache_write, web_searches, cost_usd, ok)
+       VALUES($1,$2,'agentic',$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [user.id, user.username, agent, kind, u.input || 0, u.output || 0, u.cacheRead || 0, u.cacheWrite || 0, u.searches || 0, u.cost || 0, ok]);
+  } catch (e) { console.error('usage log failed:', e.message); }
+}
+
+app.get('/api/agentic/budget', requireLogin, async (req, res) => {
+  try { res.json({ used: await chatsUsed(req.session.user.id), budget: CHAT_BUDGET }); }
+  catch (e) { res.json({ used: 0, budget: CHAT_BUDGET }); }
+});
+
+app.post('/api/agentic/run', requireLogin, async (req, res) => {
+  const u = req.session.user;
+  const { task, input, pdf } = req.body || {};
+  if (!agents.TASKS[task]) return res.status(400).json({ error: 'Unknown task' });
+  if (!u.apiKey) return res.status(400).json({ error: 'No API key is set for your cohort. Please ask your instructor.' });
+  try {
+    const { data, usage } = await agents.runAgent({ apiKey: u.apiKey, task, input: input || {}, pdfBase64: task === 'profiler' ? pdf : undefined });
+    await logUsage(u, task, 'run', usage, true);
+    res.json({ data });
+  } catch (e) {
+    await logUsage(u, task, 'run', e.usage, false);
+    console.error('agent run failed', task, e.message);
+    res.status(502).json({ error: e.message || 'The agent could not respond.' });
+  }
+});
+
+app.post('/api/agentic/chat', requireLogin, async (req, res) => {
+  const u = req.session.user;
+  const { agent, question, history, context, witness } = req.body || {};
+  if (!agents.PANEL[agent]) return res.status(400).json({ error: 'Unknown agent' });
+  if (!question || !String(question).trim()) return res.status(400).json({ error: 'Empty question' });
+  if (!u.apiKey) return res.status(400).json({ error: 'No API key is set for your cohort. Please ask your instructor.' });
+  try {
+    // Witness answers during the CEO pitch don't count against the team's question budget.
+    const used = await chatsUsed(u.id);
+    if (!witness && used >= CHAT_BUDGET) {
+      return res.status(429).json({ error: `Your team has used all ${CHAT_BUDGET} questions for this session.`, used, budget: CHAT_BUDGET });
+    }
+    const { text, usage } = await agents.chatAgent({ apiKey: u.apiKey, agentId: agent, question: String(question).slice(0, 4000), history, context });
+    await logUsage(u, agent, witness ? 'witness' : 'chat', usage, true);
+    res.json({ text, used: witness ? used : used + 1, budget: CHAT_BUDGET });
+  } catch (e) {
+    await logUsage(u, agent, witness ? 'witness' : 'chat', e.usage, false);
+    console.error('agent chat failed', agent, e.message);
+    res.status(502).json({ error: e.message || 'The agent could not respond.' });
+  }
+});
+
 // Submissions — resend email
 app.post('/admin/submissions/:id/resend-email', requireAdmin, async (req, res) => {
   const r = await pool.query('SELECT * FROM submissions WHERE id=$1', [req.params.id]);
@@ -497,7 +613,7 @@ app.post('/api/submit', requireLogin, async (req, res) => {
   const d = req.body;
   try {
     let subId;
-    if (d.version === 'extended') {
+    if (d.version === 'extended' || d.version === 'agentic') {
       // Extended submission — store common fields + full payload in extended_data
       const ins = await pool.query(`
         INSERT INTO submissions
@@ -512,9 +628,9 @@ app.post('/api/submit', requireLogin, async (req, res) => {
          d.npv5||0, d.npv10||0, d.capex||0, d.rate||0,
          d.currency||'EUR', d.pitch||'',
          d.consultantHtml||'', d.reportHtml||'',
-         'extended', JSON.stringify(d)]);
+         d.version, JSON.stringify(d)]);
       subId = ins.rows[0].id;
-      await pool.query('DELETE FROM drafts_ext WHERE user_id=$1', [u.id]);
+      await pool.query(`DELETE FROM ${d.version === 'agentic' ? 'drafts_agentic' : 'drafts_ext'} WHERE user_id=$1`, [u.id]);
     } else {
       // Basic submission
       const ins = await pool.query(`
@@ -1045,6 +1161,7 @@ function adminHTML(cohorts, users, submissions, msg) {
       <td>${fmtDt(u.expires_at)}</td>
       <td>${fmtDt(u.last_login)}</td>
       <td>${statusBadge(u.expires_at, u.last_login)}</td>
+      <td style="font-variant-numeric:tabular-nums;white-space:nowrap" title="Agentic version: ${u.ai_calls || 0} AI calls">${Number(u.ai_cost) > 0 ? '$' + Number(u.ai_cost).toFixed(2) : '<span style="color:#ccc">—</span>'}</td>
       <td style="display:flex;gap:6px;flex-wrap:wrap">
         <form method="POST" action="/admin/users/${u.id}/reset" style="display:inline-flex;gap:4px;align-items:center"
               onsubmit="return confirm('Reset progress for ${u.username} (' + this.version.options[this.version.selectedIndex].text + ')? This clears their draft so they start from scratch. Their submitted reports are kept.')">
@@ -1052,6 +1169,7 @@ function adminHTML(cohorts, users, submissions, msg) {
             <option value="basic">Standard</option>
             <option value="extended">Extended</option>
             <option value="voice">AI Coach</option>
+            <option value="agentic">Agentic</option>
             <option value="all">All versions</option>
           </select>
           <button type="submit" class="del-btn" style="background:#E67E22;border-color:#E67E22">↺ Reset</button>
@@ -1061,14 +1179,19 @@ function adminHTML(cohorts, users, submissions, msg) {
           <button type="submit" class="del-btn">Delete</button>
         </form>
       </td>
-    </tr>`).join('') || `<tr><td colspan="6" class="empty">No users yet</td></tr>`;
+    </tr>`).join('') || `<tr><td colspan="7" class="empty">No users yet</td></tr>`;
 
   const subRows = submissions.map(s => {
     const isExt = s.version === 'extended';
-    const vBadge = isExt
+    const isAgentic = s.version === 'agentic';
+    const vBadge = isAgentic
+      ? `<span style="background:#B45309;color:white;border-radius:10px;font-size:0.65rem;padding:1px 7px;font-weight:600;margin-left:5px">Agentic</span>`
+      : isExt
       ? `<span style="background:#7C3AED;color:white;border-radius:10px;font-size:0.65rem;padding:1px 7px;font-weight:600;margin-left:5px">Extended</span>`
       : `<span style="background:#0070CC;color:white;border-radius:10px;font-size:0.65rem;padding:1px 7px;font-weight:600;margin-left:5px">Basic</span>`;
-    const completeLink = isExt
+    const completeLink = isAgentic
+      ? `<a href="/admin/submissions/${s.id}/report" target="_blank" class="view-link" style="background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;border-radius:4px;padding:2px 8px;text-decoration:none;font-size:0.75rem">Board pack →</a>`
+      : isExt
       ? `<a href="/admin/submissions/${s.id}/complete-ext" target="_blank" class="view-link" style="background:#F3E8FF;color:#7C3AED;border:1px solid #C4B5FD;border-radius:4px;padding:2px 8px;text-decoration:none;font-size:0.75rem">Complete →</a>`
       : `<a href="/admin/submissions/${s.id}/complete" target="_blank" class="view-link" style="background:#E8F5E9;color:#2E7D32;border:1px solid #A5D6A7;border-radius:4px;padding:2px 8px;text-decoration:none;font-size:0.75rem">Complete →</a>`;
     const emailStatus = s.email_status || 'pending';
@@ -1211,7 +1334,7 @@ function adminHTML(cohorts, users, submissions, msg) {
     <div class="section-title">All users</div>
     <table>
       <thead><tr>
-        <th>Username</th><th>Cohort</th><th>Expires</th><th>Last login</th><th>Status</th><th></th>
+        <th>Username</th><th>Cohort</th><th>Expires</th><th>Last login</th><th>Status</th><th title="AI cost logged by the agentic version">AI cost</th><th></th>
       </tr></thead>
       <tbody>${userRows}</tbody>
     </table>
@@ -1266,6 +1389,9 @@ h1{font-family:'Playfair Display',Georgia,serif;font-size:1.75rem;font-weight:70
 .tag-voice{background:#D1FAE5;color:#047857}
 .card.voice{border-color:#A7F3D0} .card.voice:hover{border-color:#059669;box-shadow:0 8px 32px rgba(5,150,105,0.12)}
 .card.voice .card-arrow{color:#047857}
+.tag-agentic{background:#FEF3C7;color:#92400E}
+.card.agentic{border-color:#FCD34D} .card.agentic:hover{border-color:#B45309;box-shadow:0 8px 32px rgba(180,83,9,0.12)}
+.card.agentic .card-arrow{color:#92400E}
 </style></head><body>
 <div class="hdr">
   <div class="hdr-brand">
@@ -1315,6 +1441,18 @@ h1{font-family:'Playfair Display',Georgia,serif;font-size:1.75rem;font-weight:70
         <div class="card-step">AI Strategic Advisor &amp; CFO Report</div>
       </div>
       <div class="card-arrow">Start with Coach →</div>
+    </a>
+    <a class="card agentic" href="/agentic">
+      <span class="card-tag tag-agentic">Agentic · Beta</span>
+      <div class="card-title">Compass Boardroom</div>
+      <div class="card-desc">A panel of AI characters researches your company's stakeholder pressures, proposes and challenges strategies, and builds the NPV+ case with you. Your team makes the calls.</div>
+      <div class="card-steps">
+        <div class="card-step">Stakeholder research with sources</div>
+        <div class="card-step">Ideas, levers and a red team</div>
+        <div class="card-step">NPV+ with break-even and cost of inaction</div>
+        <div class="card-step">Pitch to the CFO and CEO</div>
+      </div>
+      <div class="card-arrow">Enter the boardroom →</div>
     </a>
   </div>
 </div>
