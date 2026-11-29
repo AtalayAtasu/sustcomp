@@ -65,6 +65,7 @@ async function initDB() {
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS consultant_html TEXT DEFAULT ''`);
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS version        TEXT DEFAULT 'basic'`);
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS extended_data  JSONB DEFAULT NULL`);
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS product TEXT DEFAULT 'sustcomp'`);
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS email_status   TEXT DEFAULT 'pending'`);
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS email_error    TEXT DEFAULT ''`);
   await pool.query(`
@@ -130,10 +131,36 @@ app.use(session({
 
 // ── MIDDLEWARE ─────────────────────────────────────────────────────────────
 
+const isAgentZero = u => u && u.product === 'agentzero';
+
+// SustComp pages: AgentZero accounts are sent to their own product.
 function requireLogin(req, res, next) {
   if (!req.session.user) return res.redirect('/login');
   if (new Date() > new Date(req.session.user.expiresAt))
     return req.session.destroy(() => res.redirect('/login?msg=expired'));
+  if (isAgentZero(req.session.user)) return res.redirect('/agentzero');
+  next();
+}
+
+// Any signed-in account (shared endpoints such as /api/submit).
+function requireAnyUser(req, res, next) {
+  if (!req.session.user) return res.status(401).json({ error: 'Your session has expired. Please sign in again.' });
+  if (new Date() > new Date(req.session.user.expiresAt)) return res.status(401).json({ error: 'Your access has expired.' });
+  next();
+}
+
+function requireAgentZero(req, res, next) {
+  const u = req.session.user;
+  if (!u || !isAgentZero(u)) return res.redirect('/agentzero/login');
+  if (new Date() > new Date(u.expiresAt))
+    return req.session.destroy(() => res.redirect('/agentzero/login?msg=expired'));
+  next();
+}
+
+function requireAgentZeroApi(req, res, next) {
+  const u = req.session.user;
+  if (!u || !isAgentZero(u)) return res.status(401).json({ error: 'Your session has expired. Please sign in again.' });
+  if (new Date() > new Date(u.expiresAt)) return res.status(401).json({ error: 'Your access has expired.' });
   next();
 }
 
@@ -145,14 +172,14 @@ function requireAdmin(req, res, next) {
 // ── USER LOGIN / LOGOUT ────────────────────────────────────────────────────
 
 app.get('/login', (req, res) => {
-  if (req.session.user) return res.redirect('/');
+  if (req.session.user) return res.redirect(isAgentZero(req.session.user) ? '/agentzero' : '/');
   const msg = req.query.msg === 'expired'
     ? 'Your access has expired. Please contact the administrator.'
     : '';
   res.send(loginHTML(msg));
 });
 
-app.post('/login', async (req, res) => {
+async function signIn(req, res, product, page) {
   const { username, password } = req.body;
   try {
     const r = await pool.query(
@@ -162,9 +189,14 @@ app.post('/login', async (req, res) => {
        WHERE u.username = $1`, [username]);
     const user = r.rows[0];
     if (!user || !(await bcrypt.compare(password, user.password_hash)))
-      return res.send(loginHTML('Invalid username or password.'));
+      return res.send(page('Invalid username or password.'));
     if (new Date() > new Date(user.expires_at))
-      return res.send(loginHTML('Your access has expired. Please contact the administrator.'));
+      return res.send(page('Your access has expired. Please contact the administrator.'));
+    const userProduct = user.product || 'sustcomp';
+    if (userProduct !== product)
+      return res.send(page(userProduct === 'agentzero'
+        ? 'This is an AgentZero account. Please sign in at /agentzero/login.'
+        : 'This is a Sustainability Strategy Compass account. Please sign in at /login.'));
 
     await pool.query('UPDATE users SET last_login = NOW() WHERE id = $1', [user.id]);
 
@@ -174,14 +206,24 @@ app.post('/login', async (req, res) => {
       cohortId:   user.cohort_id,
       cohortName: user.cohort_name || '',
       expiresAt:  user.expires_at,
-      apiKey:     user.api_key || ''
+      apiKey:     user.api_key || '',
+      product:    userProduct
     };
-    res.redirect('/');
+    res.redirect(product === 'agentzero' ? '/agentzero' : '/');
   } catch (e) {
     console.error(e);
-    res.send(loginHTML('An error occurred. Please try again.'));
+    res.send(page('An error occurred. Please try again.'));
   }
+}
+
+app.post('/login', (req, res) => signIn(req, res, 'sustcomp', loginHTML));
+
+app.get('/agentzero/login', (req, res) => {
+  if (isAgentZero(req.session.user)) return res.redirect('/agentzero');
+  res.send(agentZeroLoginHTML(req.query.msg === 'expired' ? 'Your access has expired. Please contact the administrator.' : ''));
 });
+app.post('/agentzero/login', (req, res) => signIn(req, res, 'agentzero', agentZeroLoginHTML));
+app.get('/agentzero/logout', (req, res) => req.session.destroy(() => res.redirect('/agentzero/login')));
 
 app.get('/logout', (req, res) => req.session.destroy(() => res.redirect('/login')));
 
@@ -277,15 +319,15 @@ app.post('/admin/cohorts/:id/delete', requireAdmin, async (req, res) => {
 
 // Users — create
 app.post('/admin/users', requireAdmin, async (req, res) => {
-  const { username, password, cohort_id, expires_at } = req.body;
+  const { username, password, cohort_id, expires_at, product } = req.body;
   if (!username.trim() || !password || !expires_at)
     return res.redirect('/admin?msg=Username,+password+and+expiry+are+required');
   try {
     const hash = await bcrypt.hash(password, 10);
     await pool.query(
-      `INSERT INTO users (username, password_hash, cohort_id, expires_at)
-       VALUES ($1, $2, $3, $4)`,
-      [username.trim(), hash, cohort_id || null, expires_at]);
+      `INSERT INTO users (username, password_hash, cohort_id, expires_at, product)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [username.trim(), hash, cohort_id || null, expires_at, product === 'agentzero' ? 'agentzero' : 'sustcomp']);
     res.redirect('/admin?msg=User+created+successfully');
   } catch (e) {
     res.redirect('/admin?msg=' + encodeURIComponent('Error: ' + e.message));
@@ -296,6 +338,13 @@ app.post('/admin/users', requireAdmin, async (req, res) => {
 app.post('/admin/users/:id/delete', requireAdmin, async (req, res) => {
   await pool.query('DELETE FROM users WHERE id = $1', [req.params.id]);
   res.redirect('/admin?msg=User+deleted');
+});
+
+// Users — switch which product the account signs in to
+app.post('/admin/users/:id/product', requireAdmin, async (req, res) => {
+  const product = req.body.product === 'agentzero' ? 'agentzero' : 'sustcomp';
+  await pool.query('UPDATE users SET product=$1 WHERE id=$2', [product, req.params.id]);
+  res.redirect('/admin?msg=' + encodeURIComponent(`Account switched to ${product === 'agentzero' ? 'AgentZero' : 'SustComp'}`));
 });
 
 // Users — reset progress (clears draft, leaves account + submissions intact)
@@ -431,7 +480,8 @@ app.get('/',        requireLogin, (req, res) => res.send(landingHTML(req.session
 app.get('/basic',   requireLogin, (req, res) => serveApp('app.html',          req, res));
 app.get('/extended',requireLogin, (req, res) => serveApp('app-extended.html', req, res));
 app.get('/voice',   requireLogin, (req, res) => serveApp('app-voice.html',    req, res));
-app.get('/agentic', requireLogin, (req, res) => serveApp('app-agentic.html',  req, res, { noKey: true }));
+app.get('/agentzero', requireAgentZero, (req, res) => serveApp('app-agentzero.html', req, res, { noKey: true }));
+app.get('/agentic', (req, res) => res.redirect('/agentzero'));
 
 // ── SUBMIT API ─────────────────────────────────────────────────────────────
 
@@ -493,17 +543,17 @@ app.put('/api/draft/voice', requireLogin, async (req, res) => {
   } catch (e) { res.json({ ok: false }); }
 });
 
-// ── AGENTIC VERSION ───────────────────────────────────────────────────────
+// ── AGENTZERO ─────────────────────────────────────────────────────────────
 // Agents run server-side with the cohort key; the browser never sees the key or the prompts.
 
-app.get('/api/draft/agentic', requireLogin, async (req, res) => {
+app.get('/api/agentzero/draft', requireAgentZeroApi, async (req, res) => {
   try {
     const r = await pool.query('SELECT state FROM drafts_agentic WHERE user_id=$1', [req.session.user.id]);
     res.json(r.rows[0] ? { state: r.rows[0].state } : {});
   } catch (e) { res.json({}); }
 });
 
-app.put('/api/draft/agentic', requireLogin, async (req, res) => {
+app.put('/api/agentzero/draft', requireAgentZeroApi, async (req, res) => {
   try {
     await pool.query(
       `INSERT INTO drafts_agentic(user_id, state, updated_at) VALUES($1,$2,NOW())
@@ -531,17 +581,17 @@ async function logUsage(user, agent, kind, usage, ok) {
   try {
     await pool.query(
       `INSERT INTO agent_usage(user_id, username, version, agent, kind, input_tokens, output_tokens, cache_read, cache_write, web_searches, cost_usd, ok)
-       VALUES($1,$2,'agentic',$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+       VALUES($1,$2,'agentzero',$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
       [user.id, user.username, agent, kind, u.input || 0, u.output || 0, u.cacheRead || 0, u.cacheWrite || 0, u.searches || 0, u.cost || 0, ok]);
   } catch (e) { console.error('usage log failed:', e.message); }
 }
 
-app.get('/api/agentic/budget', requireLogin, async (req, res) => {
+app.get('/api/agentzero/budget', requireAgentZeroApi, async (req, res) => {
   try { res.json({ used: await chatsUsed(req.session.user.id), budget: CHAT_BUDGET }); }
   catch (e) { res.json({ used: 0, budget: CHAT_BUDGET }); }
 });
 
-app.post('/api/agentic/run', requireLogin, async (req, res) => {
+app.post('/api/agentzero/run', requireAgentZeroApi, async (req, res) => {
   const u = req.session.user;
   const { task, input, pdf } = req.body || {};
   if (!agents.TASKS[task]) return res.status(400).json({ error: 'Unknown task' });
@@ -557,7 +607,7 @@ app.post('/api/agentic/run', requireLogin, async (req, res) => {
   }
 });
 
-app.post('/api/agentic/chat', requireLogin, async (req, res) => {
+app.post('/api/agentzero/chat', requireAgentZeroApi, async (req, res) => {
   const u = req.session.user;
   const { agent, question, history, context, witness } = req.body || {};
   if (!agents.PANEL[agent]) return res.status(400).json({ error: 'Unknown agent' });
@@ -608,12 +658,12 @@ app.post('/admin/submissions/:id/resend-email', requireAdmin, async (req, res) =
 
 // ── SUBMIT ─────────────────────────────────────────────────────────────────
 
-app.post('/api/submit', requireLogin, async (req, res) => {
+app.post('/api/submit', requireAnyUser, async (req, res) => {
   const u = req.session.user;
   const d = req.body;
   try {
     let subId;
-    if (d.version === 'extended' || d.version === 'agentic') {
+    if (d.version === 'extended' || d.version === 'agentzero') {
       // Extended submission — store common fields + full payload in extended_data
       const ins = await pool.query(`
         INSERT INTO submissions
@@ -630,7 +680,7 @@ app.post('/api/submit', requireLogin, async (req, res) => {
          d.consultantHtml||'', d.reportHtml||'',
          d.version, JSON.stringify(d)]);
       subId = ins.rows[0].id;
-      await pool.query(`DELETE FROM ${d.version === 'agentic' ? 'drafts_agentic' : 'drafts_ext'} WHERE user_id=$1`, [u.id]);
+      await pool.query(`DELETE FROM ${d.version === 'agentzero' ? 'drafts_agentic' : 'drafts_ext'} WHERE user_id=$1`, [u.id]);
     } else {
       // Basic submission
       const ins = await pool.query(`
@@ -1095,6 +1145,41 @@ function loginHTML(error = '') {
 </div></body></html>`;
 }
 
+function agentZeroLoginHTML(error = '') {
+  return `<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>AgentZero — Sign in</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,system-ui,sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;
+  background:radial-gradient(1200px 600px at 15% -10%,#14394A 0%,transparent 60%),radial-gradient(900px 500px at 110% 110%,#3B2A12 0%,transparent 55%),#0B1420;color:#E6EDF5}
+.card{width:100%;max-width:400px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:18px;padding:2.2rem 2rem;backdrop-filter:blur(6px)}
+.mark{width:52px;height:52px;border-radius:14px;background:linear-gradient(140deg,#22D3EE,#0E7490);display:flex;align-items:center;justify-content:center;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:1.5rem;color:#06202B;margin-bottom:1.1rem}
+h1{font-family:'Space Grotesk',sans-serif;font-size:1.7rem;letter-spacing:-0.01em}
+.sub{color:#93A4B8;font-size:0.88rem;margin:0.35rem 0 1.6rem;line-height:1.5}
+label{display:block;font-size:0.78rem;color:#B6C3D2;margin-bottom:0.35rem}
+input{width:100%;padding:0.7rem 0.85rem;border-radius:10px;border:1px solid rgba(255,255,255,0.14);background:rgba(0,0,0,0.25);color:#E6EDF5;font-size:0.92rem;font-family:inherit;margin-bottom:1rem;outline:none}
+input:focus{border-color:#22D3EE;box-shadow:0 0 0 3px rgba(34,211,238,0.18)}
+button{width:100%;padding:0.75rem;border:none;border-radius:10px;background:#F5A524;color:#1B1405;font-weight:600;font-size:0.95rem;cursor:pointer;font-family:inherit}
+button:hover{filter:brightness(1.06)}
+.error{background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.4);color:#FECACA;border-radius:10px;padding:0.6rem 0.8rem;font-size:0.84rem;margin-bottom:1rem}
+.foot{margin-top:1.4rem;font-size:0.74rem;color:#6B7C90;line-height:1.6}
+</style></head><body>
+<div class="card">
+  <div class="mark">0</div>
+  <h1>AgentZero</h1>
+  <p class="sub">A panel of AI agents researches, challenges and stress-tests your sustainability business case. Your team makes the calls.</p>
+  ${error ? `<div class="error">${error}</div>` : ''}
+  <form method="POST" action="/agentzero/login">
+    <label for="u">Username</label><input id="u" type="text" name="username" autocomplete="username" required autofocus>
+    <label for="p">Password</label><input id="p" type="password" name="password" autocomplete="current-password" required>
+    <button type="submit">Enter the boardroom →</button>
+  </form>
+  <div class="foot">© 2026 AcpitConsulting · Sustainability Strategy Compass</div>
+</div></body></html>`;
+}
+
 function adminLoginHTML(error = '') {
   return `<!DOCTYPE html><html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
@@ -1156,12 +1241,18 @@ function adminHTML(cohorts, users, submissions, msg) {
 
   const userRows = users.map(u => `
     <tr>
-      <td><strong>${u.username}</strong></td>
+      <td><strong>${u.username}</strong> ${u.product === 'agentzero'
+        ? '<span style="background:#0E7490;color:white;border-radius:10px;font-size:0.62rem;padding:1px 7px;font-weight:600">AgentZero</span>'
+        : '<span style="background:#E0ECF8;color:#004080;border-radius:10px;font-size:0.62rem;padding:1px 7px;font-weight:600">SustComp</span>'}
+        <form method="POST" action="/admin/users/${u.id}/product" style="display:inline;margin-left:4px">
+          <input type="hidden" name="product" value="${u.product === 'agentzero' ? 'sustcomp' : 'agentzero'}">
+          <button type="submit" title="Switch which product this account signs in to" style="background:none;border:none;color:#0070CC;cursor:pointer;font-size:0.68rem;text-decoration:underline;padding:0;font-family:inherit">switch</button>
+        </form></td>
       <td>${u.cohort_name || '<span style="color:#ccc">—</span>'}</td>
       <td>${fmtDt(u.expires_at)}</td>
       <td>${fmtDt(u.last_login)}</td>
       <td>${statusBadge(u.expires_at, u.last_login)}</td>
-      <td style="font-variant-numeric:tabular-nums;white-space:nowrap" title="Agentic version: ${u.ai_calls || 0} AI calls">${Number(u.ai_cost) > 0 ? '$' + Number(u.ai_cost).toFixed(2) : '<span style="color:#ccc">—</span>'}</td>
+      <td style="font-variant-numeric:tabular-nums;white-space:nowrap" title="AgentZero: ${u.ai_calls || 0} AI calls">${Number(u.ai_cost) > 0 ? '$' + Number(u.ai_cost).toFixed(2) : '<span style="color:#ccc">—</span>'}</td>
       <td style="display:flex;gap:6px;flex-wrap:wrap">
         <form method="POST" action="/admin/users/${u.id}/reset" style="display:inline-flex;gap:4px;align-items:center"
               onsubmit="return confirm('Reset progress for ${u.username} (' + this.version.options[this.version.selectedIndex].text + ')? This clears their draft so they start from scratch. Their submitted reports are kept.')">
@@ -1169,7 +1260,7 @@ function adminHTML(cohorts, users, submissions, msg) {
             <option value="basic">Standard</option>
             <option value="extended">Extended</option>
             <option value="voice">AI Coach</option>
-            <option value="agentic">Agentic</option>
+            <option value="agentic">AgentZero</option>
             <option value="all">All versions</option>
           </select>
           <button type="submit" class="del-btn" style="background:#E67E22;border-color:#E67E22">↺ Reset</button>
@@ -1183,9 +1274,9 @@ function adminHTML(cohorts, users, submissions, msg) {
 
   const subRows = submissions.map(s => {
     const isExt = s.version === 'extended';
-    const isAgentic = s.version === 'agentic';
+    const isAgentic = s.version === 'agentzero';
     const vBadge = isAgentic
-      ? `<span style="background:#B45309;color:white;border-radius:10px;font-size:0.65rem;padding:1px 7px;font-weight:600;margin-left:5px">Agentic</span>`
+      ? `<span style="background:#B45309;color:white;border-radius:10px;font-size:0.65rem;padding:1px 7px;font-weight:600;margin-left:5px">AgentZero</span>`
       : isExt
       ? `<span style="background:#7C3AED;color:white;border-radius:10px;font-size:0.65rem;padding:1px 7px;font-weight:600;margin-left:5px">Extended</span>`
       : `<span style="background:#0070CC;color:white;border-radius:10px;font-size:0.65rem;padding:1px 7px;font-weight:600;margin-left:5px">Basic</span>`;
@@ -1326,6 +1417,13 @@ function adminHTML(cohorts, users, submissions, msg) {
           <label>Access expires *</label>
           <input type="datetime-local" name="expires_at" value="${defaultExpiry}" required>
         </div>
+        <div>
+          <label>Product *</label>
+          <select name="product">
+            <option value="sustcomp">SustComp (standard login)</option>
+            <option value="agentzero">AgentZero</option>
+          </select>
+        </div>
         <div style="display:flex;align-items:flex-end">
           <button type="submit" class="sub-btn">Create user</button>
         </div>
@@ -1334,7 +1432,7 @@ function adminHTML(cohorts, users, submissions, msg) {
     <div class="section-title">All users</div>
     <table>
       <thead><tr>
-        <th>Username</th><th>Cohort</th><th>Expires</th><th>Last login</th><th>Status</th><th title="AI cost logged by the agentic version">AI cost</th><th></th>
+        <th>Username</th><th>Cohort</th><th>Expires</th><th>Last login</th><th>Status</th><th title="AI cost logged by AgentZero">AI cost</th><th></th>
       </tr></thead>
       <tbody>${userRows}</tbody>
     </table>
@@ -1441,18 +1539,6 @@ h1{font-family:'Playfair Display',Georgia,serif;font-size:1.75rem;font-weight:70
         <div class="card-step">AI Strategic Advisor &amp; CFO Report</div>
       </div>
       <div class="card-arrow">Start with Coach →</div>
-    </a>
-    <a class="card agentic" href="/agentic">
-      <span class="card-tag tag-agentic">Agentic · Beta</span>
-      <div class="card-title">Compass Boardroom</div>
-      <div class="card-desc">A panel of AI characters researches your company's stakeholder pressures, proposes and challenges strategies, and builds the NPV+ case with you. Your team makes the calls.</div>
-      <div class="card-steps">
-        <div class="card-step">Stakeholder research with sources</div>
-        <div class="card-step">Ideas, levers and a red team</div>
-        <div class="card-step">NPV+ with break-even and cost of inaction</div>
-        <div class="card-step">Pitch to the CFO and CEO</div>
-      </div>
-      <div class="card-arrow">Enter the boardroom →</div>
     </a>
   </div>
 </div>
