@@ -4,6 +4,8 @@ const session  = require('express-session');
 const { Pool } = require('pg');
 const bcrypt   = require('bcryptjs');
 const agents   = require('./agents');
+const agentsR  = require('./agents-r');
+const { agentRPublicHTML, agentRLoginHTML } = require('./agentr-pages');
 // nodemailer removed — using Resend HTTP API instead (SMTP blocked on Render)
 const path     = require('path');
 const fs       = require('fs');
@@ -96,6 +98,13 @@ async function initDB() {
       updated_at TIMESTAMPTZ DEFAULT NOW()
     )`);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS drafts_agentr (
+      user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      state      JSONB,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )`);
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS agent_usage (
       id            SERIAL PRIMARY KEY,
       user_id       INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -134,6 +143,9 @@ app.use(session({
 // ── MIDDLEWARE ─────────────────────────────────────────────────────────────
 
 const isAgentZero = u => u && u.product === 'agentzero';
+const isAgentR = u => u && u.product === 'agentr';
+const PRODUCT_HOME = { sustcomp: '/', agentzero: '/agentzero', agentr: '/agentr/app' };
+const homeOf = u => PRODUCT_HOME[(u && u.product) || 'sustcomp'] || '/';
 
 // SustComp pages: AgentZero accounts are sent to their own product.
 function requireLogin(req, res, next) {
@@ -141,6 +153,7 @@ function requireLogin(req, res, next) {
   if (new Date() > new Date(req.session.user.expiresAt))
     return req.session.destroy(() => res.redirect('/login?msg=expired'));
   if (isAgentZero(req.session.user)) return res.redirect('/agentzero');
+  if (isAgentR(req.session.user)) return res.redirect('/agentr/app');
   next();
 }
 
@@ -166,6 +179,21 @@ function requireAgentZeroApi(req, res, next) {
   next();
 }
 
+function requireAgentR(req, res, next) {
+  const u = req.session.user;
+  if (!u || !isAgentR(u)) return res.redirect('/agentr/login');
+  if (new Date() > new Date(u.expiresAt))
+    return req.session.destroy(() => res.redirect('/agentr/login?msg=expired'));
+  next();
+}
+
+function requireAgentRApi(req, res, next) {
+  const u = req.session.user;
+  if (!u || !isAgentR(u)) return res.status(401).json({ error: 'Your session has expired. Please sign in again.' });
+  if (new Date() > new Date(u.expiresAt)) return res.status(401).json({ error: 'Your access has expired.' });
+  next();
+}
+
 function requireAdmin(req, res, next) {
   if (!req.session.isAdmin) return res.redirect('/admin/login');
   next();
@@ -174,7 +202,7 @@ function requireAdmin(req, res, next) {
 // ── USER LOGIN / LOGOUT ────────────────────────────────────────────────────
 
 app.get('/login', (req, res) => {
-  if (req.session.user) return res.redirect(isAgentZero(req.session.user) ? '/agentzero' : '/');
+  if (req.session.user) return res.redirect(homeOf(req.session.user));
   const msg = req.query.msg === 'expired'
     ? 'Your access has expired. Please contact the administrator.'
     : '';
@@ -198,6 +226,8 @@ async function signIn(req, res, product, page) {
     if (userProduct !== product)
       return res.send(page(userProduct === 'agentzero'
         ? 'This is an AgentZero account. Please sign in at /agentzero/login.'
+        : userProduct === 'agentr'
+        ? 'This is an AgentR account. Please sign in at /agentr/login.'
         : 'This is a Sustainability Strategy Compass account. Please sign in at /login.'));
 
     await pool.query('UPDATE users SET last_login = NOW() WHERE id = $1', [user.id]);
@@ -211,7 +241,7 @@ async function signIn(req, res, product, page) {
       apiKey:     user.api_key || '',
       product:    userProduct
     };
-    res.redirect(product === 'agentzero' ? '/agentzero' : '/');
+    res.redirect(PRODUCT_HOME[product] || '/');
   } catch (e) {
     console.error(e);
     res.send(page('An error occurred. Please try again.'));
@@ -226,6 +256,16 @@ app.get('/agentzero/login', (req, res) => {
 });
 app.post('/agentzero/login', (req, res) => signIn(req, res, 'agentzero', agentZeroLoginHTML));
 app.get('/agentzero/logout', (req, res) => req.session.destroy(() => res.redirect('/agentzero/login')));
+
+// AgentR: public landing and route pages, its own sign-in, then the app.
+app.get('/agentr', (req, res) => res.send(agentRPublicHTML('landing', isAgentR(req.session.user))));
+app.get('/agentr/route', (req, res) => res.send(agentRPublicHTML('route', isAgentR(req.session.user))));
+app.get('/agentr/login', (req, res) => {
+  if (isAgentR(req.session.user)) return res.redirect('/agentr/app');
+  res.send(agentRLoginHTML(req.query.msg === 'expired' ? 'Your access has expired. Please contact the administrator.' : ''));
+});
+app.post('/agentr/login', (req, res) => signIn(req, res, 'agentr', agentRLoginHTML));
+app.get('/agentr/logout', (req, res) => req.session.destroy(() => res.redirect('/agentr')));
 
 app.get('/logout', (req, res) => req.session.destroy(() => res.redirect('/login')));
 
@@ -329,7 +369,7 @@ app.post('/admin/users', requireAdmin, async (req, res) => {
     await pool.query(
       `INSERT INTO users (username, password_hash, cohort_id, expires_at, product, password_plain)
        VALUES ($1, $2, $3, $4, $5, $6)`,
-      [username.trim(), hash, cohort_id || null, expires_at, product === 'agentzero' ? 'agentzero' : 'sustcomp', password]);
+      [username.trim(), hash, cohort_id || null, expires_at, PRODUCTS[product] ? product : 'sustcomp', password]);
     res.redirect('/admin?msg=User+created+successfully');
   } catch (e) {
     res.redirect('/admin?msg=' + encodeURIComponent('Error: ' + e.message));
@@ -365,14 +405,14 @@ app.post('/admin/users/:id/expiry', requireAdmin, async (req, res) => {
 
 // Users — switch which product the account signs in to
 app.post('/admin/users/:id/product', requireAdmin, async (req, res) => {
-  const product = req.body.product === 'agentzero' ? 'agentzero' : 'sustcomp';
+  const product = PRODUCTS[req.body.product] ? req.body.product : 'sustcomp';
   await pool.query('UPDATE users SET product=$1 WHERE id=$2', [product, req.params.id]);
-  res.redirect('/admin?msg=' + encodeURIComponent(`Account switched to ${product === 'agentzero' ? 'AgentZero' : 'SustComp'}`));
+  res.redirect('/admin?msg=' + encodeURIComponent(`Account switched to ${PRODUCTS[product].label}`));
 });
 
 // Users — reset progress (clears draft, leaves account + submissions intact)
 app.post('/admin/users/:id/reset', requireAdmin, async (req, res) => {
-  const tables = { basic: ['drafts'], extended: ['drafts_ext'], voice: ['drafts_voice'], agentic: ['drafts_agentic'], all: ['drafts', 'drafts_ext', 'drafts_voice', 'drafts_agentic'] };
+  const tables = { basic: ['drafts'], extended: ['drafts_ext'], voice: ['drafts_voice'], agentic: ['drafts_agentic'], agentr: ['drafts_agentr'], all: ['drafts', 'drafts_ext', 'drafts_voice', 'drafts_agentic', 'drafts_agentr'] };
   const which = tables[req.body.version] ? req.body.version : 'basic';
   for (const t of tables[which]) await pool.query(`DELETE FROM ${t} WHERE user_id=$1`, [req.params.id]);
   res.redirect('/admin?msg=' + encodeURIComponent(`User progress reset (${which === 'all' ? 'all versions' : which})`));
@@ -386,11 +426,12 @@ app.get('/admin/draft/:username', requireAdmin, async (req, res) => {
     return res.status(404).json({ error: 'User not found', available_usernames: all.rows.map(r=>r.username) });
   }
   const uid = u.rows[0].id;
-  const [basic, ext, voice, agentic] = await Promise.all([
+  const [basic, ext, voice, agentic, agentr] = await Promise.all([
     pool.query('SELECT state, updated_at FROM drafts WHERE user_id=$1', [uid]),
     pool.query('SELECT state, updated_at FROM drafts_ext WHERE user_id=$1', [uid]),
     pool.query('SELECT state, updated_at FROM drafts_voice WHERE user_id=$1', [uid]),
     pool.query('SELECT state, updated_at FROM drafts_agentic WHERE user_id=$1', [uid]),
+    pool.query('SELECT state, updated_at FROM drafts_agentr WHERE user_id=$1', [uid]),
   ]);
   res.json({
     username: req.params.username,
@@ -398,6 +439,7 @@ app.get('/admin/draft/:username', requireAdmin, async (req, res) => {
     ext:    ext.rows[0]    ? { updated_at: ext.rows[0].updated_at,    step: ext.rows[0].state?.step,    keys: Object.keys(ext.rows[0].state?.st    || {}) } : null,
     voice:  voice.rows[0]  ? { updated_at: voice.rows[0].updated_at,  step: voice.rows[0].state?.step,  keys: Object.keys(voice.rows[0].state?.st  || {}) } : null,
     agentic: agentic.rows[0] ? { updated_at: agentic.rows[0].updated_at, act: agentic.rows[0].state?.act, keys: Object.keys(agentic.rows[0].state || {}) } : null,
+    agentr: agentr.rows[0] ? { updated_at: agentr.rows[0].updated_at, act: agentr.rows[0].state?.act, keys: Object.keys(agentr.rows[0].state || {}) } : null,
   });
 });
 
@@ -512,6 +554,7 @@ app.get('/extended',requireLogin, (req, res) => serveApp('app-extended.html', re
 app.get('/voice',   requireLogin, (req, res) => serveApp('app-voice.html',    req, res));
 app.get('/agentzero', requireAgentZero, (req, res) => serveApp('app-agentzero.html', req, res, { noKey: true }));
 app.get('/agentic', (req, res) => res.redirect('/agentzero'));
+app.get('/agentr/app', requireAgentR, (req, res) => serveApp('app-agentr.html', req, res, { noKey: true }));
 
 // ── SUBMIT API ─────────────────────────────────────────────────────────────
 
@@ -596,23 +639,23 @@ app.put('/api/agentzero/draft', requireAgentZeroApi, async (req, res) => {
 
 const CHAT_BUDGET = 30;
 
-// Side-chat questions used since this team's current agentic draft was started.
-async function chatsUsed(userId) {
+// Side-chat questions used since this team's current draft was started (per product).
+async function chatsUsed(userId, table = 'drafts_agentic', version = 'agentzero') {
   const r = await pool.query(
     `SELECT COUNT(*)::int AS n FROM agent_usage
-     WHERE user_id=$1 AND kind='chat'
-       AND created_at >= COALESCE((SELECT created_at FROM drafts_agentic WHERE user_id=$1), NOW())`,
-    [userId]);
+     WHERE user_id=$1 AND kind='chat' AND version=$2
+       AND created_at >= COALESCE((SELECT created_at FROM ${table} WHERE user_id=$1), NOW())`,
+    [userId, version]);
   return r.rows[0].n;
 }
 
-async function logUsage(user, agent, kind, usage, ok) {
+async function logUsage(user, agent, kind, usage, ok, version = 'agentzero') {
   const u = usage || {};
   try {
     await pool.query(
       `INSERT INTO agent_usage(user_id, username, version, agent, kind, input_tokens, output_tokens, cache_read, cache_write, web_searches, cost_usd, ok)
-       VALUES($1,$2,'agentzero',$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [user.id, user.username, agent, kind, u.input || 0, u.output || 0, u.cacheRead || 0, u.cacheWrite || 0, u.searches || 0, u.cost || 0, ok]);
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [user.id, user.username, version, agent, kind, u.input || 0, u.output || 0, u.cacheRead || 0, u.cacheWrite || 0, u.searches || 0, u.cost || 0, ok]);
   } catch (e) { console.error('usage log failed:', e.message); }
 }
 
@@ -659,6 +702,69 @@ app.post('/api/agentzero/chat', requireAgentZeroApi, async (req, res) => {
   }
 });
 
+// ── AGENTR ────────────────────────────────────────────────────────────────
+// Same engine as AgentZero with the AgentR prompt set; its own drafts, budget and cost log.
+
+app.get('/api/agentr/draft', requireAgentRApi, async (req, res) => {
+  try {
+    const r = await pool.query('SELECT state FROM drafts_agentr WHERE user_id=$1', [req.session.user.id]);
+    res.json(r.rows[0] ? { state: r.rows[0].state } : {});
+  } catch (e) { res.json({}); }
+});
+
+app.put('/api/agentr/draft', requireAgentRApi, async (req, res) => {
+  try {
+    await pool.query(
+      `INSERT INTO drafts_agentr(user_id, state, updated_at) VALUES($1,$2,NOW())
+       ON CONFLICT(user_id) DO UPDATE SET state=$2, updated_at=NOW()`,
+      [req.session.user.id, JSON.stringify(req.body)]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.json({ ok: false }); }
+});
+
+app.get('/api/agentr/budget', requireAgentRApi, async (req, res) => {
+  try { res.json({ used: await chatsUsed(req.session.user.id, 'drafts_agentr', 'agentr'), budget: CHAT_BUDGET }); }
+  catch (e) { res.json({ used: 0, budget: CHAT_BUDGET }); }
+});
+
+app.post('/api/agentr/run', requireAgentRApi, async (req, res) => {
+  const u = req.session.user;
+  const { task, input, pdf } = req.body || {};
+  if (!agentsR.TASKS[task]) return res.status(400).json({ error: 'Unknown task' });
+  if (!u.apiKey) return res.status(400).json({ error: 'No API key is set for your cohort. Please ask your instructor.' });
+  try {
+    const { data, usage } = await agentsR.runAgent({ apiKey: u.apiKey, task, input: input || {}, pdfBase64: task === 'profiler' ? pdf : undefined });
+    await logUsage(u, task, 'run', usage, true, 'agentr');
+    res.json({ data });
+  } catch (e) {
+    await logUsage(u, task, 'run', e.usage, false, 'agentr');
+    console.error('agentr run failed', task, e.message);
+    res.status(502).json({ error: e.message || 'The agent could not respond.' });
+  }
+});
+
+app.post('/api/agentr/chat', requireAgentRApi, async (req, res) => {
+  const u = req.session.user;
+  const { agent, question, history, context, witness } = req.body || {};
+  if (!agentsR.PANEL[agent]) return res.status(400).json({ error: 'Unknown agent' });
+  if (!question || !String(question).trim()) return res.status(400).json({ error: 'Empty question' });
+  if (!u.apiKey) return res.status(400).json({ error: 'No API key is set for your cohort. Please ask your instructor.' });
+  try {
+    const used = await chatsUsed(u.id, 'drafts_agentr', 'agentr');
+    if (!witness && used >= CHAT_BUDGET) {
+      return res.status(429).json({ error: `Your team has used all ${CHAT_BUDGET} questions for this session.`, used, budget: CHAT_BUDGET });
+    }
+    const { text, usage } = await agentsR.chatAgent({ apiKey: u.apiKey, agentId: agent, question: String(question).slice(0, 4000), history, context });
+    await logUsage(u, agent, witness ? 'witness' : 'chat', usage, true, 'agentr');
+    res.json({ text, used: witness ? used : used + 1, budget: CHAT_BUDGET });
+  } catch (e) {
+    await logUsage(u, agent, witness ? 'witness' : 'chat', e.usage, false, 'agentr');
+    console.error('agentr chat failed', agent, e.message);
+    res.status(502).json({ error: e.message || 'The agent could not respond.' });
+  }
+});
+
 // Submissions — resend email
 app.post('/admin/submissions/:id/resend-email', requireAdmin, async (req, res) => {
   const r = await pool.query('SELECT * FROM submissions WHERE id=$1', [req.params.id]);
@@ -693,7 +799,7 @@ app.post('/api/submit', requireAnyUser, async (req, res) => {
   const d = req.body;
   try {
     let subId;
-    if (d.version === 'extended' || d.version === 'agentzero') {
+    if (d.version === 'extended' || d.version === 'agentzero' || d.version === 'agentr') {
       // Extended submission — store common fields + full payload in extended_data
       const ins = await pool.query(`
         INSERT INTO submissions
@@ -710,7 +816,7 @@ app.post('/api/submit', requireAnyUser, async (req, res) => {
          d.consultantHtml||'', d.reportHtml||'',
          d.version, JSON.stringify(d)]);
       subId = ins.rows[0].id;
-      await pool.query(`DELETE FROM ${d.version === 'agentzero' ? 'drafts_agentic' : 'drafts_ext'} WHERE user_id=$1`, [u.id]);
+      await pool.query(`DELETE FROM ${d.version === 'agentzero' ? 'drafts_agentic' : d.version === 'agentr' ? 'drafts_agentr' : 'drafts_ext'} WHERE user_id=$1`, [u.id]);
     } else {
       // Basic submission
       const ins = await pool.query(`
@@ -1006,7 +1112,8 @@ tr:nth-child(even) td{background:#F8FAFC}
 }
 
 async function sendEmail(d) {
-  const isAZ = d.version === 'agentzero';
+  const isAZ = d.version === 'agentzero' || d.version === 'agentr';
+  const productName = d.version === 'agentr' ? 'AgentR' : d.version === 'agentzero' ? 'AgentZero' : 'SustComp';
   const activeSth = (d.stakeholders || []).filter(s => s.on);
   const esc = s => (s || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -1110,9 +1217,9 @@ async function sendEmail(d) {
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      from:    isAZ ? 'AgentZero <onboarding@resend.dev>' : 'SustComp <onboarding@resend.dev>',
+      from:    `${productName} <onboarding@resend.dev>`,
       to:      ['atalay.atasu@googlemail.com'],
-      subject: `[${isAZ ? 'AgentZero' : 'SustComp'}] ${d.cohortName || 'No cohort'} — ${d.groupName || d.username} — ${d.challengeName || 'Submission'}`,
+      subject: `[${productName}] ${d.cohortName || 'No cohort'} — ${d.groupName || d.username} — ${d.challengeName || 'Submission'}`,
       html:    body,
       attachments: [
         {
@@ -1244,6 +1351,16 @@ function statusBadge(expiresAt, lastLogin) {
   return `<span style="background:#DCFCE7;color:#166534;padding:2px 8px;border-radius:20px;font-size:0.7rem;font-weight:600">Active</span>`;
 }
 
+const PRODUCTS = {
+  sustcomp:  { label: 'SustComp',  bg: '#E0ECF8', fg: '#004080' },
+  agentzero: { label: 'AgentZero', bg: '#0E7490', fg: 'white' },
+  agentr:    { label: 'AgentR',    bg: '#0D3B40', fg: 'white' },
+};
+function productBadge(product) {
+  const p = PRODUCTS[product] || PRODUCTS.sustcomp;
+  return `<span style="background:${p.bg};color:${p.fg};border-radius:10px;font-size:0.62rem;padding:1px 7px;font-weight:600">${p.label}</span>`;
+}
+
 function htmlEsc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -1281,12 +1398,12 @@ function adminHTML(cohorts, users, submissions, msg) {
 
   const userRows = users.map(u => `
     <tr>
-      <td><strong>${u.username}</strong> ${u.product === 'agentzero'
-        ? '<span style="background:#0E7490;color:white;border-radius:10px;font-size:0.62rem;padding:1px 7px;font-weight:600">AgentZero</span>'
-        : '<span style="background:#E0ECF8;color:#004080;border-radius:10px;font-size:0.62rem;padding:1px 7px;font-weight:600">SustComp</span>'}
-        <form method="POST" action="/admin/users/${u.id}/product" style="display:inline;margin-left:4px">
-          <input type="hidden" name="product" value="${u.product === 'agentzero' ? 'sustcomp' : 'agentzero'}">
-          <button type="submit" title="Switch which product this account signs in to" style="background:none;border:none;color:#0070CC;cursor:pointer;font-size:0.68rem;text-decoration:underline;padding:0;font-family:inherit">switch</button>
+      <td><strong>${u.username}</strong> ${productBadge(u.product)}
+        <form method="POST" action="/admin/users/${u.id}/product" style="display:flex;gap:3px;margin-top:3px" title="Switch which product this account signs in to">
+          <select name="product" style="font-size:0.68rem;padding:1px 3px;border:1px solid #ddd;border-radius:4px;font-family:inherit">
+            ${Object.entries(PRODUCTS).map(([k, p]) => `<option value="${k}"${(u.product || 'sustcomp') === k ? ' selected' : ''}>${p.label}</option>`).join('')}
+          </select>
+          <button type="submit" style="background:none;border:none;color:#0070CC;cursor:pointer;font-size:0.68rem;text-decoration:underline;padding:0;font-family:inherit">switch</button>
         </form></td>
       <td>${u.cohort_name || '<span style="color:#ccc">—</span>'}</td>
       <td style="white-space:nowrap">${u.password_plain
@@ -1308,7 +1425,7 @@ function adminHTML(cohorts, users, submissions, msg) {
         </form></td>
       <td>${fmtDt(u.last_login)}</td>
       <td>${statusBadge(u.expires_at, u.last_login)}</td>
-      <td style="font-variant-numeric:tabular-nums;white-space:nowrap" title="AgentZero: ${u.ai_calls || 0} AI calls">${Number(u.ai_cost) > 0 ? '$' + Number(u.ai_cost).toFixed(2) : '<span style="color:#ccc">—</span>'}</td>
+      <td style="font-variant-numeric:tabular-nums;white-space:nowrap" title="AgentZero and AgentR: ${u.ai_calls || 0} AI calls">${Number(u.ai_cost) > 0 ? '$' + Number(u.ai_cost).toFixed(2) : '<span style="color:#ccc">—</span>'}</td>
       <td style="display:flex;gap:6px;flex-wrap:wrap">
         <form method="POST" action="/admin/users/${u.id}/reset" style="display:inline-flex;gap:4px;align-items:center"
               onsubmit="return confirm('Reset progress for ${u.username} (' + this.version.options[this.version.selectedIndex].text + ')? This clears their draft so they start from scratch. Their submitted reports are kept.')">
@@ -1317,6 +1434,7 @@ function adminHTML(cohorts, users, submissions, msg) {
             <option value="extended">Extended</option>
             <option value="voice">AI Coach</option>
             <option value="agentic">AgentZero</option>
+            <option value="agentr">AgentR</option>
             <option value="all">All versions</option>
           </select>
           <button type="submit" class="del-btn" style="background:#E67E22;border-color:#E67E22">↺ Reset</button>
@@ -1330,8 +1448,10 @@ function adminHTML(cohorts, users, submissions, msg) {
 
   const subRows = submissions.map(s => {
     const isExt = s.version === 'extended';
-    const isAgentic = s.version === 'agentzero';
-    const vBadge = isAgentic
+    const isAgentic = s.version === 'agentzero' || s.version === 'agentr';
+    const vBadge = s.version === 'agentr'
+      ? `<span style="background:#0D3B40;color:white;border-radius:10px;font-size:0.65rem;padding:1px 7px;font-weight:600;margin-left:5px">AgentR</span>`
+      : isAgentic
       ? `<span style="background:#B45309;color:white;border-radius:10px;font-size:0.65rem;padding:1px 7px;font-weight:600;margin-left:5px">AgentZero</span>`
       : isExt
       ? `<span style="background:#7C3AED;color:white;border-radius:10px;font-size:0.65rem;padding:1px 7px;font-weight:600;margin-left:5px">Extended</span>`
@@ -1479,6 +1599,7 @@ function adminHTML(cohorts, users, submissions, msg) {
           <select name="product">
             <option value="sustcomp">SustComp (standard login)</option>
             <option value="agentzero">AgentZero</option>
+            <option value="agentr">AgentR</option>
           </select>
         </div>
         <div style="display:flex;align-items:flex-end">
@@ -1489,7 +1610,7 @@ function adminHTML(cohorts, users, submissions, msg) {
     <div class="section-title">All users</div>
     <table>
       <thead><tr>
-        <th>Username</th><th>Cohort</th><th>Password</th><th>Expires</th><th>Last login</th><th>Status</th><th title="AI cost logged by AgentZero">AI cost</th><th></th>
+        <th>Username</th><th>Cohort</th><th>Password</th><th>Expires</th><th>Last login</th><th>Status</th><th title="AI cost logged by AgentZero and AgentR">AI cost</th><th></th>
       </tr></thead>
       <tbody>${userRows}</tbody>
     </table>

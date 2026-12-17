@@ -843,7 +843,7 @@ function Act0({cf,set,busy,run,errors}){
       <div className="scroll"><table className="t"><thead><tr><th>Fact</th><th>Value</th><th>Status</th></tr></thead><tbody>
         {(p.facts||[]).map(f=>{const confirm=(p.confirm||[]).includes(f.id);return<tr key={f.id} style={confirm?{background:'#FFF8EB'}:{}}>
           <td>{f.label}{confirm&&<div className="hint">Please confirm</div>}</td>
-          <td>{confirm?<input type="text" value={f.value||''} onChange={e=>updFact(f.id,e.target.value)}/>:f.value}</td>
+          <td>{confirm?<textarea value={f.value||''} onChange={e=>updFact(f.id,e.target.value)} rows={2} ref={el=>{if(el){el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px';}}} style={{width:'100%',minWidth:180,overflow:'hidden',resize:'vertical',font:'inherit',lineHeight:1.4,padding:'.35rem .5rem',border:'1px solid var(--line)',borderRadius:8,background:'var(--surface)',color:'inherit'}}/>:f.value}</td>
           <td><span className={`chip ${f.status==='reported'?'tier-T1':f.status==='estimated'?'tier-T2':''}`}>{f.status}</span>{f.source&&<div className="hint" style={{wordBreak:'break-all'}}>{f.source}</div>}</td>
         </tr>;})}
       </tbody></table></div>

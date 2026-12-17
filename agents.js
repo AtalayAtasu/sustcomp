@@ -160,10 +160,13 @@ Output schema: {"intro": "...", "rating": "high|medium|low", "summary": "two or 
 
 const CHAT_RULES = `The team is asking you a question directly in a side chat. Answer in at most four sentences, in character, using your earlier work (in "yourWork") and the case file. Search the web only if the question needs new facts. If your answer should change the analysis, end with "Worth pinning: <one line>". Plain text only, no JSON, no markdown.`;
 
-function systemFor(agentId, taskKey) {
-  const task = TASKS[taskKey];
-  const persona = PERSONA[task && task.persona ? task.persona : agentId] || PERSONA.facilitator;
-  return `${SHARED}\n\n${persona}\n\nYOUR TASK\n${task.prompt}${task.text ? '' : JSON_RULE}`;
+// A prompt set: AgentZero's by default; AgentR passes its own (see agents-r.js).
+const BASE = { PANEL, TASKS, PERSONA, SHARED };
+
+function systemFor(agentId, taskKey, C = BASE) {
+  const task = C.TASKS[taskKey];
+  const persona = C.PERSONA[task && task.persona ? task.persona : agentId] || C.PERSONA.facilitator;
+  return `${C.SHARED}\n\n${persona}\n\nYOUR TASK\n${task.prompt}${task.text ? '' : JSON_RULE}`;
 }
 
 function usageCost(u) {
@@ -239,11 +242,12 @@ function parseJsonLoose(raw) {
 }
 
 // Runs one task for one agent. Returns { data, usage }.
-async function runAgent({ apiKey, task, input, pdfBase64 }) {
-  const spec = TASKS[task];
+async function runAgent({ apiKey, task, input, pdfBase64, cfg }) {
+  const C = cfg || BASE;
+  const spec = C.TASKS[task];
   if (!spec) throw new Error('Unknown agent task: ' + task);
   const agentId = spec.persona || task;
-  const system = systemFor(agentId, task);
+  const system = systemFor(agentId, task, C);
   const disguised = input && input.brief && input.brief.disguised;
   const web = disguised && task === 'profiler' ? 0 : spec.web;
   const caseText = `CASE FILE\n${JSON.stringify(input)}`;
@@ -268,14 +272,15 @@ async function runAgent({ apiKey, task, input, pdfBase64 }) {
 }
 
 // Side chat with one panel member. history: [{role:'user'|'assistant', content:string}]
-async function chatAgent({ apiKey, agentId, question, history, context }) {
-  if (!PANEL[agentId] || !PERSONA[agentId]) throw new Error('Unknown agent: ' + agentId);
-  const system = `${SHARED}\n\n${PERSONA[agentId]}\n\n${CHAT_RULES}\n\nCASE FILE AND YOUR EARLIER WORK\n${JSON.stringify(context || {})}`;
-  const web = ['soc', 'eco', 'reg', 'inv'].includes(agentId) && !(context && context.brief && context.brief.disguised) ? 2 : 0;
+async function chatAgent({ apiKey, agentId, question, history, context, cfg }) {
+  const C = cfg || BASE;
+  if (!C.PANEL[agentId] || !C.PERSONA[agentId]) throw new Error('Unknown agent: ' + agentId);
+  const system = `${C.SHARED}\n\n${C.PERSONA[agentId]}\n\n${CHAT_RULES}\n\nCASE FILE AND YOUR EARLIER WORK\n${JSON.stringify(context || {})}`;
+  const web = (C.WEB_CHAT || ['soc', 'eco', 'reg', 'inv']).includes(agentId) && !(context && context.brief && context.brief.disguised) ? 2 : 0;
   const hist = (history || []).filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-12);
   const firstUser = hist.findIndex(m => m.role === 'user');
   const out = await callClaude({ apiKey, system, content: question, history: firstUser < 0 ? [] : hist.slice(firstUser), effort: 'low', web, maxTokens: 4000 });
   return { text: out.text, usage: out.usage };
 }
 
-module.exports = { PANEL, TASKS, runAgent, chatAgent };
+module.exports = { PANEL, TASKS, PERSONA, SHARED, runAgent, chatAgent, stakeholderTask, leverTask };
