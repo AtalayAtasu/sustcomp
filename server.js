@@ -765,6 +765,28 @@ app.post('/api/agentr/chat', requireAgentRApi, async (req, res) => {
   }
 });
 
+// Submissions — load a finished AgentZero/AgentR case into an account as a demo (replaces that account's draft)
+app.post('/admin/submissions/:id/load-demo', requireAdmin, async (req, res) => {
+  try {
+    const sub = (await pool.query('SELECT extended_data FROM submissions WHERE id=$1', [req.params.id])).rows[0];
+    const d = sub && sub.extended_data;
+    const cf = d && (d.agentzero || d.agentr);
+    if (!cf) return res.redirect('/admin?msg=' + encodeURIComponent('This submission has no saved case to load.'));
+    const target = (await pool.query('SELECT id, username, product FROM users WHERE id=$1', [req.body.user_id])).rows[0];
+    if (!target || (target.product !== 'agentzero' && target.product !== 'agentr'))
+      return res.redirect('/admin?msg=' + encodeURIComponent('Choose an AgentZero or AgentR account.'));
+    const table = target.product === 'agentr' ? 'drafts_agentr' : 'drafts_agentic';
+    const state = { ...cf, submitted: false, act: Math.min(cf.act ?? 4, cf.maxAct ?? 4) };
+    await pool.query(
+      `INSERT INTO ${table}(user_id, state, created_at, updated_at) VALUES($1,$2,NOW(),NOW())
+       ON CONFLICT(user_id) DO UPDATE SET state=$2, created_at=NOW(), updated_at=NOW()`,
+      [target.id, JSON.stringify(state)]);
+    res.redirect('/admin?msg=' + encodeURIComponent(`Case loaded into ${target.username} (${PRODUCTS[target.product].label}). Sign in as ${target.username} to present it.`));
+  } catch (e) {
+    res.redirect('/admin?msg=' + encodeURIComponent('Load failed: ' + e.message));
+  }
+});
+
 // Submissions — resend email
 app.post('/admin/submissions/:id/resend-email', requireAdmin, async (req, res) => {
   const r = await pool.query('SELECT * FROM submissions WHERE id=$1', [req.params.id]);
@@ -1484,6 +1506,15 @@ function adminHTML(cohorts, users, submissions, msg) {
       <td style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
         <a href="/admin/submissions/${s.id}/report" target="_blank" class="view-link" style="background:#EBF5FF;color:#004080;border:1px solid #BAD4F0;border-radius:4px;padding:2px 8px;text-decoration:none;font-size:0.75rem">CFO Report →</a>
         ${completeLink}
+        ${isAgentic ? `<form method="POST" action="/admin/submissions/${s.id}/load-demo" style="margin:0;display:inline-flex;gap:3px;align-items:center"
+              onsubmit="return confirm('Load this case into the chosen account? That account\'s current ' + this.querySelector('select').selectedOptions[0].dataset.p + ' draft is replaced.')"
+              title="Copy this finished case into an account so it opens with every act filled in, for demos">
+          <select name="user_id" required style="font-size:0.7rem;padding:1px 3px;border:1px solid #ddd;border-radius:4px;font-family:inherit;max-width:130px">
+            <option value="">Load as demo into…</option>
+            ${users.filter(x => x.product === 'agentzero' || x.product === 'agentr').map(x => `<option value="${x.id}" data-p="${PRODUCTS[x.product].label}">${htmlEsc(x.username)} (${PRODUCTS[x.product].label})</option>`).join('')}
+          </select>
+          <button type="submit" style="background:none;border:1px solid #0D3B40;color:#0D3B40;border-radius:4px;padding:2px 8px;cursor:pointer;font-size:0.7rem;font-family:inherit">Load</button>
+        </form>` : ''}
         <form method="POST" action="/admin/submissions/${s.id}/delete" style="margin:0" onsubmit="return confirm('Delete this submission? This cannot be undone.')">
           <button type="submit" style="background:none;border:1px solid #e88;color:#c33;border-radius:4px;padding:2px 8px;cursor:pointer;font-size:0.75rem;font-family:inherit">Delete</button>
         </form>
