@@ -24,7 +24,8 @@ function renderAdmin({ cohorts, users, submissions, msg, monthSpendUsd, PRODUCTS
     if (left <= 7) return { key: 'expiring', label: `Expires in ${Math.max(1, Math.ceil(left))} d`, cls: 'st-warn', left };
     return { key: 'active', label: `Active · ${Math.round(left)} d left`, cls: 'st-ok', left };
   };
-  const demoPct = (u) => Math.min(1, eur(u.ai_cost) / DEMO_LIMIT_EUR);
+  const demoCost = (u) => (u.demo_cost !== undefined && u.demo_cost !== null ? u.demo_cost : u.ai_cost); // spend since the last reset
+  const demoPct = (u) => Math.min(1, eur(demoCost(u)) / DEMO_LIMIT_EUR);
 
   // ── Overview numbers and attention list
   const active = users.filter((u) => new Date(u.expires_at) > now);
@@ -46,7 +47,7 @@ function renderAdmin({ cohorts, users, submissions, msg, monthSpendUsd, PRODUCTS
     const org = u.licensee || u.cohort_name || '';
     const spend = eur(u.ai_cost);
     const spendCell = u.is_demo
-      ? `<div class="spend"><span>${money(spend)} / €${DEMO_LIMIT_EUR.toFixed(0)}</span><i><b style="width:${Math.round(demoPct(u) * 100)}%" class="${demoPct(u) >= 0.8 ? 'hot' : ''}"></b></i></div>`
+      ? `<div class="spend"><span>${money(eur(demoCost(u)))} / €${DEMO_LIMIT_EUR.toFixed(0)}</span><i><b style="width:${Math.round(demoPct(u) * 100)}%" class="${demoPct(u) >= 0.8 ? 'hot' : ''}"></b></i></div>`
       : (spend > 0 ? money(spend) : '<span class="muted">—</span>');
     const search = [u.username, org, u.product, u.cohort_name].join(' ').toLowerCase();
     return `<tr class="row" data-id="${u.id}" data-product="${e(u.product || 'sustcomp')}" data-status="${st.key}" data-search="${e(search)}">
@@ -82,7 +83,7 @@ function renderAdmin({ cohorts, users, submissions, msg, monthSpendUsd, PRODUCTS
         <div><button class="btn sm">Save licence</button></div>
       </form>
       ${u.is_demo ? `<p class="kv"><span>Terms</span>${u.terms_at ? `<b class="ok">Accepted ${fmtDt(u.terms_at)}</b>` : '<b class="warn">Not yet accepted</b>'}</p>
-      <p class="kv"><span>AI budget</span><span class="spend wide"><span>${money(eur(u.ai_cost))} of €${DEMO_LIMIT_EUR.toFixed(0)}</span><i><b style="width:${Math.round(demoPct(u) * 100)}%" class="${demoPct(u) >= 0.8 ? 'hot' : ''}"></b></i></span></p>` : ''}` : ''}
+      <p class="kv"><span>AI budget</span><span class="spend wide"><span>${money(eur(demoCost(u)))} of €${DEMO_LIMIT_EUR.toFixed(0)}</span><i><b style="width:${Math.round(demoPct(u) * 100)}%" class="${demoPct(u) >= 0.8 ? 'hot' : ''}"></b></i></span></p>` : ''}` : ''}
 
       <h3>Activity</h3>
       <p class="kv"><span>Cohort</span>${u.cohort_name ? e(u.cohort_name) : '<span class="muted">none</span>'}</p>
@@ -94,7 +95,7 @@ function renderAdmin({ cohorts, users, submissions, msg, monthSpendUsd, PRODUCTS
       <form method="POST" action="/admin/users/${u.id}/product" class="inline"><select name="product">${Object.entries(PRODUCTS).map(([k, p]) => `<option value="${k}"${(u.product || 'sustcomp') === k ? ' selected' : ''}>${p.label}</option>`).join('')}</select><button class="btn sm">Switch</button></form>
 
       <h3 class="danger-h">Danger zone</h3>
-      <form method="POST" action="/admin/users/${u.id}/reset" class="inline" data-confirm="Reset progress for ${e(u.username)}? This clears the selected draft so they start again. Submitted reports are kept.">
+      <form method="POST" action="/admin/users/${u.id}/reset" class="inline" data-confirm="Fresh start for ${e(u.username)}? This deletes the selected saved case and signs the account out. For AgentR it also clears the terms acceptance, the demo budget and the account's AgentR submissions. This cannot be undone.">
         <select name="version"><option value="agentr"${isR ? ' selected' : ''}>AgentR</option><option value="agentic"${u.product === 'agentzero' ? ' selected' : ''}>AgentZero</option><option value="basic"${u.product === 'sustcomp' ? ' selected' : ''}>Standard</option><option value="extended">Extended</option><option value="voice">AI Coach</option><option value="all">All versions</option></select>
         <button class="btn sm warn">Reset progress</button></form>
       <form method="POST" action="/admin/users/${u.id}/delete" class="inline" data-confirm="Delete ${e(u.username)}? The account is removed; submitted reports are kept."><button class="btn sm bad">Delete account</button></form>

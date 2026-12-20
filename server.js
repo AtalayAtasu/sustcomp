@@ -75,6 +75,7 @@ async function initDB() {
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_plain TEXT`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS licensee TEXT DEFAULT ''`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_demo BOOLEAN DEFAULT FALSE`);
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS spend_since TIMESTAMPTZ`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS terms_acceptances (
       id            SERIAL PRIMARY KEY,
@@ -145,7 +146,20 @@ async function initDB() {
 app.set('trust proxy', 1);
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json({ limit: '10mb' }));
+// Sessions live in memory (the default store), kept in a variable so an admin reset can sign an account out.
+const sessionStore = new session.MemoryStore();
+function signOutUser(userId) {
+  return new Promise((resolve) => {
+    sessionStore.all((err, all) => {
+      if (err || !all) return resolve(0);
+      const sids = Object.keys(all).filter((sid) => all[sid] && all[sid].user && String(all[sid].user.id) === String(userId));
+      sids.forEach((sid) => sessionStore.destroy(sid, () => {}));
+      resolve(sids.length);
+    });
+  });
+}
 app.use(session({
+  store: sessionStore,
   secret: process.env.SESSION_SECRET || 'dev-secret',
   resave: false,
   saveUninitialized: false,
@@ -378,6 +392,7 @@ app.get('/admin', requireAdmin, async (req, res) => {
         SELECT u.*, c.name AS cohort_name,
           (SELECT COALESCE(SUM(a.cost_usd),0) FROM agent_usage a WHERE a.user_id = u.id) AS ai_cost,
           (SELECT COUNT(*) FROM agent_usage a WHERE a.user_id = u.id)::int AS ai_calls,
+          (SELECT COALESCE(SUM(a.cost_usd),0) FROM agent_usage a WHERE a.user_id = u.id AND a.created_at >= COALESCE(u.spend_since, '-infinity'::timestamptz)) AS demo_cost,
           (SELECT MAX(t.accepted_at) FROM terms_acceptances t WHERE t.user_id = u.id AND t.terms_version = '${TERMS_VERSION}') AS terms_at
         FROM users u
         LEFT JOIN cohorts c ON u.cohort_id = c.id
@@ -473,12 +488,27 @@ app.post('/admin/users/:id/product', requireAdmin, async (req, res) => {
   res.redirect('/admin?msg=' + encodeURIComponent(`Account switched to ${PRODUCTS[product].label}`));
 });
 
-// Users — reset progress (clears draft, leaves account + submissions intact)
+// Users — reset progress. Clears the chosen draft and signs the account out (so an open browser tab cannot
+// save the old case back). An AgentR reset is a fresh start: terms acceptance, demo AI budget and question count,
+// and AgentR submissions are cleared too. The account itself and the AI cost history are kept.
 app.post('/admin/users/:id/reset', requireAdmin, async (req, res) => {
   const tables = { basic: ['drafts'], extended: ['drafts_ext'], voice: ['drafts_voice'], agentic: ['drafts_agentic'], agentr: ['drafts_agentr'], all: ['drafts', 'drafts_ext', 'drafts_voice', 'drafts_agentic', 'drafts_agentr'] };
   const which = tables[req.body.version] ? req.body.version : 'basic';
-  for (const t of tables[which]) await pool.query(`DELETE FROM ${t} WHERE user_id=$1`, [req.params.id]);
-  res.redirect('/admin?msg=' + encodeURIComponent(`User progress reset (${which === 'all' ? 'all versions' : which})`));
+  const id = req.params.id;
+  try {
+    for (const t of tables[which]) await pool.query(`DELETE FROM ${t} WHERE user_id=$1`, [id]);
+    let extra = '';
+    if (which === 'agentr' || which === 'all') {
+      await pool.query('DELETE FROM terms_acceptances WHERE user_id=$1', [id]);
+      await pool.query('UPDATE users SET spend_since=NOW() WHERE id=$1', [id]);
+      const subs = await pool.query(`DELETE FROM submissions WHERE user_id=$1 AND version='agentr'`, [id]);
+      extra = ` Terms acceptance, demo budget and ${subs.rowCount} AgentR submission${subs.rowCount === 1 ? '' : 's'} cleared.`;
+    }
+    const n = await signOutUser(id);
+    res.redirect('/admin?msg=' + encodeURIComponent(`Fresh start: progress reset (${which === 'all' ? 'all versions' : which}).${extra}${n ? ' The account was signed out.' : ''}`));
+  } catch (e) {
+    res.redirect('/admin?msg=' + encodeURIComponent('Error: reset failed: ' + e.message));
+  }
 });
 
 // Admin — inspect draft state for a user (by username, case-insensitive)
@@ -792,7 +822,9 @@ app.put('/api/agentr/draft', requireAgentRApi, async (req, res) => {
 const DEMO_LIMIT_EUR = parseFloat(process.env.DEMO_LIMIT_EUR || '10');
 const USD_PER_EUR = parseFloat(process.env.USD_PER_EUR || '1.08');
 async function demoSpendEur(userId) {
-  const r = await pool.query('SELECT COALESCE(SUM(cost_usd),0) AS usd FROM agent_usage WHERE user_id=$1', [userId]);
+  // Only spend since the last admin reset counts towards the demo budget.
+  const r = await pool.query(`SELECT COALESCE(SUM(a.cost_usd),0) AS usd FROM agent_usage a JOIN users u ON u.id = a.user_id
+    WHERE a.user_id=$1 AND a.created_at >= COALESCE(u.spend_since, '-infinity'::timestamptz)`, [userId]);
   return Number(r.rows[0].usd) / USD_PER_EUR;
 }
 async function demoLimitReached(u, res) {
