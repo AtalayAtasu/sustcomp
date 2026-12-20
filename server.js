@@ -7,7 +7,7 @@ const agents   = require('./agents');
 const agentsR  = require('./agents-r');
 const { agentRPublicHTML, agentRLoginHTML } = require('./agentr-pages');
 const { agentRWelcomeHTML, agentRGuideHTML } = require('./agentr-help');
-const { TERMS_VERSION, agentRTermsHTML } = require('./agentr-terms');
+const { TERMS_VERSION, TERMS_TEXT, TERMS_SHA256, agentRTermsHTML } = require('./agentr-terms');
 const { renderAdmin } = require('./admin-page');
 // nodemailer removed — using Resend HTTP API instead (SMTP blocked on Render)
 const path     = require('path');
@@ -87,6 +87,19 @@ async function initDB() {
       user_agent    TEXT,
       accepted_at   TIMESTAMPTZ DEFAULT NOW()
     )`);
+  // Acceptances are never deleted: a reset marks them superseded. Each stores the fingerprint of the exact wording,
+  // and the wording itself is archived in terms_texts.
+  await pool.query(`ALTER TABLE terms_acceptances ADD COLUMN IF NOT EXISTS terms_sha256  TEXT`);
+  await pool.query(`ALTER TABLE terms_acceptances ADD COLUMN IF NOT EXISTS superseded_at TIMESTAMPTZ`);
+  await pool.query(`ALTER TABLE terms_acceptances ADD COLUMN IF NOT EXISTS superseded_reason TEXT`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS terms_texts (
+      sha256        TEXT PRIMARY KEY,
+      terms_version TEXT,
+      body          TEXT,
+      first_seen    TIMESTAMPTZ DEFAULT NOW()
+    )`);
+  await pool.query(`INSERT INTO terms_texts (sha256, terms_version, body) VALUES ($1,$2,$3) ON CONFLICT (sha256) DO NOTHING`, [TERMS_SHA256, TERMS_VERSION, TERMS_TEXT]);
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS email_status   TEXT DEFAULT 'pending'`);
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS email_error    TEXT DEFAULT ''`);
   await pool.query(`
@@ -281,7 +294,7 @@ async function signIn(req, res, product, page) {
       product:    userProduct,
       licensee:   user.licensee || '',
       isDemo:     !!user.is_demo,
-      termsOk:    !user.is_demo || (await pool.query('SELECT 1 FROM terms_acceptances WHERE user_id=$1 AND terms_version=$2 LIMIT 1', [user.id, TERMS_VERSION])).rowCount > 0
+      termsOk:    !user.is_demo || (await pool.query('SELECT 1 FROM terms_acceptances WHERE user_id=$1 AND terms_version=$2 AND superseded_at IS NULL LIMIT 1', [user.id, TERMS_VERSION])).rowCount > 0
     };
     res.redirect(PRODUCT_HOME[product] || '/');
   } catch (e) {
@@ -319,8 +332,8 @@ app.post('/agentr/terms', requireAgentRAccount, async (req, res) => {
   if (req.body.agree !== '1') return res.send(agentRTermsHTML(u, 'Please tick the box to accept the terms, or decline and sign out.'));
   try {
     await pool.query(
-      `INSERT INTO terms_acceptances (user_id, username, licensee, terms_version, ip, user_agent) VALUES ($1,$2,$3,$4,$5,$6)`,
-      [u.id, u.username, u.licensee || u.cohortName || '', TERMS_VERSION, String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim(), String(req.headers['user-agent'] || '').slice(0, 400)]);
+      `INSERT INTO terms_acceptances (user_id, username, licensee, terms_version, terms_sha256, ip, user_agent) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [u.id, u.username, u.licensee || u.cohortName || '', TERMS_VERSION, TERMS_SHA256, String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim(), String(req.headers['user-agent'] || '').slice(0, 400)]);
     u.termsOk = true;
     res.redirect('/agentr/welcome');
   } catch (e) {
@@ -395,7 +408,7 @@ app.get('/admin', requireAdmin, async (req, res) => {
           (SELECT COALESCE(SUM(a.cost_usd),0) FROM agent_usage a WHERE a.user_id = u.id) AS ai_cost,
           (SELECT COUNT(*) FROM agent_usage a WHERE a.user_id = u.id)::int AS ai_calls,
           (SELECT COALESCE(SUM(a.cost_usd),0) FROM agent_usage a WHERE a.user_id = u.id AND a.created_at >= COALESCE(u.spend_since, '-infinity'::timestamptz)) AS demo_cost,
-          (SELECT MAX(t.accepted_at) FROM terms_acceptances t WHERE t.user_id = u.id AND t.terms_version = '${TERMS_VERSION}') AS terms_at
+          (SELECT MAX(t.accepted_at) FROM terms_acceptances t WHERE t.user_id = u.id AND t.terms_version = '${TERMS_VERSION}' AND t.superseded_at IS NULL) AS terms_at
         FROM users u
         LEFT JOIN cohorts c ON u.cohort_id = c.id
         ORDER BY u.created_at DESC`),
@@ -406,12 +419,41 @@ app.get('/admin', requireAdmin, async (req, res) => {
     ]);
     res.send(renderAdmin({
       cohorts: cohortsR.rows, users: usersR.rows, submissions: subsR.rows, msg: req.query.msg,
-      monthSpendUsd: Number(spendR.rows[0].usd), PRODUCTS, htmlEsc, fmtDt, DEMO_LIMIT_EUR, USD_PER_EUR, TERMS_VERSION,
+      monthSpendUsd: Number(spendR.rows[0].usd), PRODUCTS, htmlEsc, fmtDt, DEMO_LIMIT_EUR, USD_PER_EUR, TERMS_VERSION, TERMS_SHA256,
     }));
   } catch (e) {
     console.error(e);
     res.status(500).send('Error: ' + e.message);
   }
+});
+
+// Evaluation-terms acceptance log (all rows, including superseded ones and those of deleted accounts), as CSV
+app.get('/admin/terms-log.csv', requireAdmin, async (req, res) => {
+  try {
+    const r = await pool.query(`
+      SELECT t.id, t.accepted_at, t.username, t.user_id, t.licensee, t.terms_version, t.terms_sha256, t.ip, t.user_agent,
+             t.superseded_at, t.superseded_reason, (u.id IS NULL) AS account_deleted
+      FROM terms_acceptances t LEFT JOIN users u ON u.id = t.user_id
+      ORDER BY t.accepted_at`);
+    const cell = (v) => {
+      let s = v == null ? '' : (v instanceof Date ? v.toISOString() : String(v));
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;           // keep spreadsheet formulas from running
+      return '"' + s.replace(/"/g, '""') + '"';
+    };
+    const cols = ['id', 'accepted_at', 'username', 'user_id', 'licensee', 'terms_version', 'terms_sha256', 'ip', 'user_agent', 'superseded_at', 'superseded_reason', 'account_deleted'];
+    const csv = [cols.join(','), ...r.rows.map((row) => cols.map((c) => cell(row[c])).join(','))].join('\r\n');
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="agentr-terms-acceptances-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send('\uFEFF' + csv);
+  } catch (e) {
+    res.status(500).send('Error: ' + e.message);
+  }
+});
+// The archived wording of each terms version, by fingerprint (as plain text)
+app.get('/admin/terms-text/:sha', requireAdmin, async (req, res) => {
+  const r = await pool.query('SELECT body FROM terms_texts WHERE sha256=$1', [req.params.sha]);
+  if (!r.rowCount) return res.status(404).send('No archived terms text with that fingerprint.');
+  res.set('Content-Type', 'text/plain; charset=utf-8').send(r.rows[0].body);
 });
 
 // Cohorts — create
@@ -501,10 +543,11 @@ app.post('/admin/users/:id/reset', requireAdmin, async (req, res) => {
     for (const t of tables[which]) await pool.query(`DELETE FROM ${t} WHERE user_id=$1`, [id]);
     let extra = '';
     if (which === 'agentr' || which === 'all') {
-      await pool.query('DELETE FROM terms_acceptances WHERE user_id=$1', [id]);
+      // Keep the legal record: mark earlier acceptances superseded, so the account must accept again.
+      await pool.query(`UPDATE terms_acceptances SET superseded_at=NOW(), superseded_reason='admin fresh-start reset' WHERE user_id=$1 AND superseded_at IS NULL`, [id]);
       await pool.query('UPDATE users SET spend_since=NOW() WHERE id=$1', [id]);
       const subs = await pool.query(`DELETE FROM submissions WHERE user_id=$1 AND version='agentr'`, [id]);
-      extra = ` Terms acceptance, demo budget and ${subs.rowCount} AgentR submission${subs.rowCount === 1 ? '' : 's'} cleared.`;
+      extra = ` Terms must be accepted again (the earlier acceptance stays in the log), and the demo budget and ${subs.rowCount} AgentR submission${subs.rowCount === 1 ? '' : 's'} cleared.`;
     }
     const n = await signOutUser(id);
     res.redirect('/admin?msg=' + encodeURIComponent(`Fresh start: progress reset (${which === 'all' ? 'all versions' : which}).${extra}${n ? ' The account was signed out.' : ''}`));

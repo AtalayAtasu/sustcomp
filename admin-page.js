@@ -1,7 +1,7 @@
 // Admin console: compact tables, with each account's controls in a side drawer.
 // Every action posts to the same /admin routes as before; this file only renders the page.
 
-function renderAdmin({ cohorts, users, submissions, msg, monthSpendUsd, PRODUCTS, htmlEsc, fmtDt, DEMO_LIMIT_EUR, USD_PER_EUR, TERMS_VERSION }) {
+function renderAdmin({ cohorts, users, submissions, msg, monthSpendUsd, PRODUCTS, htmlEsc, fmtDt, DEMO_LIMIT_EUR, USD_PER_EUR, TERMS_VERSION, TERMS_SHA256 }) {
   const e = htmlEsc;
   const now = Date.now(), DAY = 864e5;
   const eur = (usd) => Number(usd || 0) / USD_PER_EUR;
@@ -95,7 +95,7 @@ function renderAdmin({ cohorts, users, submissions, msg, monthSpendUsd, PRODUCTS
       <form method="POST" action="/admin/users/${u.id}/product" class="inline"><select name="product">${Object.entries(PRODUCTS).map(([k, p]) => `<option value="${k}"${(u.product || 'sustcomp') === k ? ' selected' : ''}>${p.label}</option>`).join('')}</select><button class="btn sm">Switch</button></form>
 
       <h3 class="danger-h">Danger zone</h3>
-      <form method="POST" action="/admin/users/${u.id}/reset" class="inline" data-confirm="Fresh start for ${e(u.username)}? This deletes the selected saved case and signs the account out. For AgentR it also clears the terms acceptance, the demo budget and the account's AgentR submissions. This cannot be undone.">
+      <form method="POST" action="/admin/users/${u.id}/reset" class="inline" data-confirm="Fresh start for ${e(u.username)}? This deletes the selected saved case and signs the account out. For AgentR it also resets the demo budget, deletes the account's AgentR submissions and asks for the terms to be accepted again (earlier acceptances stay in the legal log). This cannot be undone.">
         <select name="version"><option value="agentr"${isR ? ' selected' : ''}>AgentR</option><option value="agentic"${u.product === 'agentzero' ? ' selected' : ''}>AgentZero</option><option value="basic"${u.product === 'sustcomp' ? ' selected' : ''}>Standard</option><option value="extended">Extended</option><option value="voice">AI Coach</option><option value="all">All versions</option></select>
         <button class="btn sm warn">Reset progress</button></form>
       <form method="POST" action="/admin/users/${u.id}/delete" class="inline" data-confirm="Delete ${e(u.username)}? The account is removed; submitted reports are kept."><button class="btn sm bad">Delete account</button></form>
@@ -237,7 +237,7 @@ tr.row{cursor:pointer}tr.row:hover,tr.srow:hover{background:#f7fbfb}
     <button data-tab="submissions">Submissions<small>${submissions.length}</small></button>
     <button data-tab="cohorts">Cohorts<small>${cohorts.length}</small></button>
   </nav>
-  <div class="right"><a href="/admin/test-email" title="Send a test email to check delivery">Test email</a><a href="/admin/logout">Sign out</a></div>
+  <div class="right"><a href="/admin/terms-log.csv" title="Download every evaluation-terms acceptance (kept even after resets and account deletion)">Terms log ↓</a><a href="/admin/test-email" title="Send a test email to check delivery">Test email</a><a href="/admin/logout">Sign out</a></div>
 </div>
 <main>
   ${msgText ? `<div class="toast${/^error/i.test(msgText) ? ' err' : ''}" id="toast"><span>${e(msgText)}</span><button type="button" onclick="this.parentNode.remove()" aria-label="Dismiss">×</button></div>` : ''}
@@ -252,6 +252,11 @@ tr.row{cursor:pointer}tr.row:hover,tr.srow:hover{background:#f7fbfb}
     </div>
     <div class="panel att"><h2>Needs attention</h2>
       ${attention.length ? `<ul>${attention.map((a) => `<li class="${a.kind}"><i></i><span>${a.text}</span>${a.id ? `<button class="btn sm" type="button" data-open="${a.id}">Manage</button>` : `<button class="btn sm" type="button" data-tab="${a.tab}">View</button>`}</li>`).join('')}</ul>` : '<p class="empty">Nothing needs your attention.</p>'}
+    </div>
+    <div class="panel"><h2>Evaluation terms record</h2>
+      <p class="kv"><span>Current version</span><code>${e(TERMS_VERSION)}</code></p>
+      <p class="kv"><span>Fingerprint</span><a class="link" href="/admin/terms-text/${e(TERMS_SHA256 || '')}" target="_blank" title="Open the exact archived wording">${e(String(TERMS_SHA256 || '').slice(0, 16))}… ↗</a></p>
+      <p class="kv"><span>Acceptance log</span><a class="link" href="/admin/terms-log.csv">Download CSV ↓</a><span class="muted">every acceptance with date, IP and browser; never deleted by resets</span></p>
     </div>
   </section>
 

@@ -98,4 +98,9 @@ button{background:#ff6a3d;color:#fff}button:disabled{opacity:.45;cursor:not-allo
 </body></html>`;
 }
 
-module.exports = { TERMS_VERSION, LICENSOR, agentRTermsHTML, termsMarkdown };
+// The exact wording shown, and its SHA-256 fingerprint. Every acceptance stores the fingerprint, and the full text
+// is archived in terms_texts, so it can later be shown which wording each person agreed to.
+const TERMS_TEXT = `AgentR Evaluation Terms\nVersion ${TERMS_VERSION} · ${LICENSOR}\n\n${termsMarkdown()}\n\nAcceptance statement: I have read these Evaluation Terms and accept them on behalf of myself and my organisation.`;
+const TERMS_SHA256 = require('crypto').createHash('sha256').update(TERMS_TEXT, 'utf8').digest('hex');
+
+module.exports = { TERMS_VERSION, LICENSOR, TERMS_TEXT, TERMS_SHA256, agentRTermsHTML, termsMarkdown };
