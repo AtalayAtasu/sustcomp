@@ -61,7 +61,10 @@ button{font-family:inherit}
 .topbar{display:flex;align-items:center;gap:1rem;padding:.7rem 1.6rem;background:var(--surface);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
 .crumb{font-size:.8rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .crumb b{color:var(--text);font-weight:600}
-.helplink{margin-left:auto;font-size:.76rem;font-weight:600;color:var(--text);text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:.28rem .7rem;white-space:nowrap}.helplink:hover{border-color:#ff6a3d;color:#c2410c}
+.licmark{margin-left:auto;flex:none;font-size:.68rem;color:var(--muted);white-space:nowrap}
+.licmark b{color:#c2410c;font-weight:600}
+.demo-wm{position:fixed;inset:0;pointer-events:none;z-index:60;opacity:.07;background-repeat:repeat}
+.helplink{font-size:.76rem;font-weight:600;color:var(--text);text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:.28rem .7rem;white-space:nowrap}.helplink:hover{border-color:#ff6a3d;color:#c2410c}
 .saved{font-size:.72rem;color:var(--muted);white-space:nowrap}
 main{padding:1.2rem 1.6rem 2rem;max-width:1000px;width:100%;margin:0 auto}
 
@@ -225,6 +228,8 @@ Babel.registerPreset('react-classic',{presets:[[Babel.availablePresets['react'],
 </script>
 <script type="text/babel" data-presets="react-classic">
 const {useState,useRef,useEffect,useMemo}=React;
+const LIC=window.__LICENSE__||{licensee:'',demo:false};
+const LIC_LINE=`Confidential${LIC.licensee?' · Licensed to '+LIC.licensee:''}${LIC.demo?' · Demo':''} · AgentR © Acpit Consulting`;
 
 /* ─── PANEL ─── */
 const AGENTS={
@@ -277,7 +282,6 @@ function money(v,cur){
   const t=a>=1000?(a/1000).toFixed(1)+'bn':a>=10?a.toFixed(0)+'m':a>=1?a.toFixed(1)+'m':(a*1000).toFixed(0)+'k';
   return (v<0?'−':'')+s+t;
 }
-function af(r,n){const rr=(parseFloat(r)||0)/100;return rr===0?n:(1-Math.pow(1+rr,-n))/rr;}
 function keptCards(cf){const out=[];STAKE.forEach(k=>(cf.pressures[k]?.cards||[]).forEach(c=>{if(cf.verdicts[c.id]==='keep')out.push({...c,agent:k});}));return out;}
 function allCards(cf){const out=[];STAKE.forEach(k=>(cf.pressures[k]?.cards||[]).forEach(c=>out.push({...c,agent:k})));return out;}
 
@@ -335,7 +339,7 @@ const trimW=(s,n)=>{const w=String(s||'').replace(/\s+/g,' ').trim().split(' ');
 const firstSentence=s=>{const t=String(s||'').trim();const k=t.search(/[.!?](\s|$)/);return k>0?t.slice(0,k+1):t;};
 // What the Presentation Agent sees: the finished case, with driver IDs for chart labels.
 function deckInput(cf){
-  const m=cf.model;const r=computeModel(m);const cur=m?.currency||cf.profile?.currency||'EUR';
+  const m=cf.model;const r=computedSync(m);const cur=m?.currency||cf.profile?.currency||'EUR';
   const opt=(cf.ideation?.options||[]).find(o=>o.id===cf.chosenOption);const vd=cf.ceo?.verdict;
   return{brief:{team:cf.brief.team,org:cf.brief.org,disguised:cf.brief.disguised},challenge:cf.challenge,option:opt?{title:opt.title,valueProposition:opt.valueProposition,pocSegment:opt.pocSegment,climateRisk:opt.climateRisk}:null,valueProposition:cf.vp,
     resilience:cf.levers?.resilience?{rating:cf.levers.resilience.rating,summary:cf.levers.resilience.summary,hazards:cf.levers.resilience.hazards,climateShock:cf.levers.resilience.climateShock}:null,
@@ -347,12 +351,12 @@ function deckInput(cf){
     ceoVerdict:vd?{decision:vd.decision,summary:vd.summary,resilience:vd.resilience,conditions:vd.conditions,milestone:vd.milestone,debateQuestion:vd.debateQuestion}:null};
 }
 function buildDeck(cf){
-  const m=cf.model;const r=computeModel(m);const cur=m?.currency||cf.profile?.currency||'EUR';
+  const m=cf.model;const r=computedSync(m);const cur=m?.currency||cf.profile?.currency||'EUR';
   const kept=keptCards(cf);const opt=(cf.ideation?.options||[]).find(o=>o.id===cf.chosenOption);
   const team=cf.brief.team||cf.brief.org||'Our organisation';const org=cf.brief.disguised?'':(cf.profile?.name||cf.brief.org||'');
   const date=new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
   const D=cf.deckCopy||{};const pick=(k,f)=>D[k]&&D[k][f];
-  const S=[];const slide=(cls,html)=>S.push(`<section class="slide ${cls}"><div class="frame">${html}</div></section>`);
+  const S=[];const slide=(cls,html)=>S.push(`<section class="slide ${cls}"><div class="frame">${html}<div class="lic">${esc(LIC_LINE)}</div></div></section>`);
   const chip=(t,c)=>`<span class="chip" style="${c?`background:${c}22;color:${c};border-color:${c}55`:''}">${esc(t)}</span>`;
   const pts=(arr,cls)=>(arr||[]).length?`<ul class="pts anim ${cls||''}">${arr.slice(0,3).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'';
   const dLabel=d=>(D.driverLabels&&D.driverLabels[d.id])||trimW(d.label.replace(/^Avoided loss:\s*/i,'Avoided loss: '),4);
@@ -375,7 +379,7 @@ function buildDeck(cf){
     slide('',`<div class="eyebrow anim">The NPV+ bridge</div>${pick('bridge','headline')?`<h2 class="anim sm">${esc(D.bridge.headline)}</h2>`:''}<div class="kpis anim"><div><span>Conventional NPV</span><b class="${r.conventional>=0?'p':'n'}">${esc(money(r.conventional,cur))}</b></div><div><span>NPV+</span><b class="${r.npvPlus>=0?'p':'n'}">${esc(money(r.npvPlus,cur))}</b></div><div><span>Cost of inaction</span><b class="n">${esc(money(r.inaction,cur))}</b><em>${esc(inactionNote(r,cur))}</em></div>${r.hasStress?`<div><span>Under climate stress</span><b class="${r.npvStress>=0?'p':'n'}">${esc(money(r.npvStress,cur))}</b></div>`:''}<div><span>Horizon · WACC</span><b>${esc(m.horizon)}y · ${esc(m.wacc)}%</b></div></div><div class="anim chart">${deckWaterfall(m,r,dLabel)}</div>`);
     const kd=r.keyDriver;
     if(kd){
-      const u=unitValue(kd,m);const unit=kd.kind==='abs'?'m':'%';const lo=Math.min(parseFloat(kd.low)||0,parseFloat(kd.high)||0),hi=Math.max(parseFloat(kd.low)||0,parseFloat(kd.high)||0);
+      const u=r.unit(kd);const unit=kd.kind==='abs'?'m':'%';const lo=Math.min(parseFloat(kd.low)||0,parseFloat(kd.high)||0),hi=Math.max(parseFloat(kd.low)||0,parseFloat(kd.high)||0);
       const data={A:r.A,u,npv:r.npvPlus,cur:parseFloat(kd.value)||0,lo,hi,unit,sym:CURSYM[cur]||cur+' ',be:r.breakeven};
       const beTxt=r.breakeven!==null?r.breakeven.toFixed(kd.kind==='abs'?1:2)+unit:'—';
       const believe=pick('believe','bullets')||[(m.upside||[]).length?'Not counted: '+trimW((m.upside||[]).map(x=>trimW(firstSentence(x),6)).slice(0,3).join('; '),22):''].filter(Boolean);
@@ -405,6 +409,7 @@ h1.q{font-size:calc(var(--u)*3.6)}
 h2{font-family:'Space Grotesk',sans-serif;font-size:calc(var(--u)*2.8);line-height:1.15;letter-spacing:-.01em}
 .lead{font-size:calc(var(--u)*1.9);color:#B6C3D2;max-width:80%;line-height:1.4}
 .meta{margin-top:auto;font-size:calc(var(--u)*1.3);color:#7D8FA5}
+.lic{position:absolute;left:calc(var(--u)*5.5);bottom:calc(var(--u)*1.4);font-size:calc(var(--u)*.85);letter-spacing:.04em;color:#5B6B80}
 .title .frame{justify-content:center}.title .eyebrow{margin-top:auto}
 blockquote{font-family:'Space Grotesk',sans-serif;font-size:calc(var(--u)*2.1);line-height:1.35;border-left:calc(var(--u)*.35) solid #FF6A3D;padding-left:calc(var(--u)*1.6);color:#F1F5F9;max-width:90%}
 .note{font-size:calc(var(--u)*1.25);color:#93A4B8}
@@ -491,36 +496,23 @@ async function askAgent(agent,question,history,context,witness){
   return j;
 }
 
-/* ─── NPV+ ENGINE (deterministic; agents never do the arithmetic) ─── */
-function unitValue(d,m){
-  const rev=parseFloat(m.revenue)||0,gm=(parseFloat(m.grossMarginPct)||0)/100,cogs=rev*(1-gm);
-  if(d.kind==='volume_pct')return rev*gm/100;
-  if(d.kind==='price_pct'||d.kind==='pct_rev')return rev/100;
-  if(d.kind==='pct_cogs')return cogs/100;
-  return 1;
-}
-const annualOf=(d,m,v)=>unitValue(d,m)*(v===undefined?(parseFloat(d.value)||0):v);
-const isAvoided=d=>!!d.avoided||/^avoided loss/i.test(d.label||'');
-// One line saying how much of the cost of inaction is already inside NPV+.
+/* ─── NPV+ RESULTS (computed on the server; the method is not shipped to the browser) ─── */
 function inactionNote(r,cur){return r.avoidedPV>0?`${money(r.avoidedPV,cur)} of it is avoided by acting and already counted in NPV+`:'not counted in NPV+';}
-function computeModel(m){
-  if(!m)return null;
-  const A=af(m.wacc,parseInt(m.horizon)||5);
-  const inc=m.drivers.filter(d=>d.included!==false);
-  const capex=-(parseFloat(m.capex)||0);
-  const pv=d=>annualOf(d,m)*A;
-  const conventional=capex+inc.filter(d=>d.stakeholder==='project').reduce((a,d)=>a+pv(d),0);
-  const plusSum=inc.filter(d=>d.stakeholder!=='project').reduce((a,d)=>a+pv(d),0);
-  const npvPlus=conventional+plusSum;
-  const inaction=(parseFloat(m.inaction?.annual)||0)*A;
-  const kd=m.drivers.find(d=>d.id===m.keyDriver);
-  let breakeven=null;
-  if(kd){const u=unitValue(kd,m);if(u!==0){const cur=parseFloat(kd.value)||0;const base=kd.included===false?npvPlus+annualOf(kd,m)*A:npvPlus;breakeven=cur-base/(A*u);}}
-  const sens=inc.map(d=>{const lo=parseFloat(d.low)||0,hi=parseFloat(d.high)||0;return{id:d.id,label:d.label,stakeholder:d.stakeholder,lo:npvPlus+(annualOf(d,m,lo)-annualOf(d,m))*A,hi:npvPlus+(annualOf(d,m,hi)-annualOf(d,m))*A};}).sort((a,b)=>Math.abs(b.hi-b.lo)-Math.abs(a.hi-a.lo));
-  const avoidedPV=inc.filter(isAvoided).reduce((a,d)=>a+pv(d),0);
-  const stressPV=(parseFloat(m.climateStress?.annual)||0)*A;
-  const npvStress=npvPlus+stressPV;
-  return{A,capex,conventional,plusSum,npvPlus,inaction,avoidedPV,stressPV,npvStress,hasStress:!!m.climateStress,breakeven,keyDriver:kd,sens,pv};
+const _model=new Map();
+function hydrate(res,m){if(!res)return null;return{...res,keyDriver:m.drivers.find(d=>d.id===res.keyDriverId),pv:d=>res.pvById[d.id]||0,annual:d=>res.annualById[d.id]||0,unit:d=>res.unitById[d.id]||0};}
+async function fetchModel(m){
+  const k=hashStr(m);if(_model.has(k))return _model.get(k);
+  const r=await fetch('/api/agentr/compute',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:m})});
+  if(!r.ok)throw new Error('compute failed');
+  const out=hydrate((await r.json()).result,m);_model.set(k,out);return out;
+}
+const computedSync=m=>m?_model.get(hashStr(m))||null:null;
+function useModel(m){
+  const[r,setR]=useState(()=>computedSync(m));
+  useEffect(()=>{if(!m){setR(null);return;}const hit=computedSync(m);if(hit){setR(hit);return;}
+    let alive=true;const t=setTimeout(()=>{fetchModel(m).then(x=>{if(alive)setR(x);}).catch(()=>{});},120);
+    return()=>{alive=false;clearTimeout(t);};},[m]);
+  return r;
 }
 
 /* ─── VOICE: SPEECH-TO-TEXT ─── */
@@ -1002,7 +994,7 @@ function Act2({cf,set,busy,run,runMany,errors,openChat,ijs,stale}){
 function Act3({cf,set,busy,run,errors,openChat,ijs,stale}){
   const kept=keptCards(cf);
   const opt=(cf.ideation?.options||[]).find(o=>o.id===cf.chosenOption);
-  const m=cf.model;const r=useMemo(()=>computeModel(m),[m]);
+  const m=cf.model;const r=useModel(m);
   const cur=m?.currency||cf.profile?.currency||'EUR';
   const um=(k,v)=>set(s=>({...s,model:{...s.model,[k]:v}}));
   const ud=(id,k,v)=>set(s=>({...s,model:{...s.model,drivers:s.model.drivers.map(d=>d.id===id?{...d,[k]:v}:d)}}));
@@ -1020,6 +1012,7 @@ function Act3({cf,set,busy,run,errors,openChat,ijs,stale}){
     <Zero>{!m?'The NPV+ Agent will turn everything you decided into a model. The app does the arithmetic, so the numbers are reproducible.':!cfo?'Move the sliders on the drivers you are unsure about. When you are ready, send it to the CFO Agent.':'Resolve the CFO Agent’s objections, especially any marked blocking, then take it to the boardroom.'}</Zero>
     <ActHead n={3} title={`NPV+ for ${opt?.title||'your initiative'}`} sub={cf.vp}/>
     {!m&&<div className="card"><button className="btn btn-p" disabled={busy.npv} onClick={()=>run('npv',base,null,'model')}>Build the NPV+ model</button>{busy.npv&&<Loading id="npv" what="building the model"/>}<ErrorLine msg={errors.npv}/></div>}
+    {m&&!r&&<div className="card small muted">Calculating the model…</div>}
     {m&&r&&<>
       <Stale show={stale('npv')&&!busy.npv} text="Earlier decisions changed since this model was built (kept pressures, option, levers or value proposition). Rebuilding replaces your slider positions and the CFO review." action={<button className="btn btn-s btn-sm" onClick={()=>run('npv',base,null,'model')}>Rebuild the model</button>}/>
       <div className="kpis">
@@ -1054,7 +1047,7 @@ function Act3({cf,set,busy,run,errors,openChat,ijs,stale}){
             <td><div style={{display:'flex',gap:6,alignItems:'center'}}><span style={{width:8,height:8,borderRadius:2,background:a?.color||'#98A2B3',flex:'none'}}/><b>{d.label}</b></div><div className="hint">{a?a.role:'Project'}</div></td>
             <td className="hint" style={{maxWidth:180,wordBreak:'break-word'}}>{d.source}</td>
             <td><input type="range" min={Math.min(lo,hi)} max={Math.max(lo,hi)} step={step} value={parseFloat(d.value)||0} onChange={e=>ud(d.id,'value',parseFloat(e.target.value))} aria-label={`${d.label} value`}/><div className="hint">{(parseFloat(d.value)||0).toFixed(2)}{unit} ({lo} to {hi}{unit})</div></td>
-            <td style={{fontVariantNumeric:'tabular-nums'}}>{money(annualOf(d,m),cur)}</td>
+            <td style={{fontVariantNumeric:'tabular-nums'}}>{money(r.annual(d),cur)}</td>
             <td><Tier t={d.tier}/></td>
           </tr>;})}</tbody>
         </table></div>
@@ -1093,7 +1086,7 @@ function Act3({cf,set,busy,run,errors,openChat,ijs,stale}){
 
 /* ─── ACT 4 · BOARDROOM ─── */
 function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
-  const m=cf.model;const r=useMemo(()=>computeModel(m),[m]);const cur=m?.currency||'EUR';
+  const m=cf.model;const r=useModel(m);const cur=m?.currency||'EUR';
   const kept=keptCards(cf);
   const opt=(cf.ideation?.options||[]).find(o=>o.id===cf.chosenOption);
   const ceo=cf.ceo;
@@ -1101,7 +1094,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
   const [submitMsg,setSubmitMsg]=useState('');
   const summary={brief:{team:cf.brief.team,org:cf.brief.org,scope:cf.brief.scope,disguised:cf.brief.disguised},profile:cf.profile,challenge:cf.challenge,option:opt,leverMix:cf.leverMix,valueProposition:cf.vp,
     results:r?{conventionalNPV:r.conventional,npvPlus:r.npvPlus,costOfInactionPV:r.inaction,avoidedLossInNpvPlusPV:r.avoidedPV,npvPlusClimateStress:r.hasStress?r.npvStress:null,breakeven:r.breakeven,keyDriver:r.keyDriver?.label,currency:cur}:null,
-    drivers:m?m.drivers.filter(d=>d.included!==false).map(d=>({label:d.label,stakeholder:d.stakeholder,value:d.value,kind:d.kind,tier:d.tier,annual:annualOf(d,m),pv:r?r.pv(d):null})):[],
+    drivers:m?m.drivers.filter(d=>d.included!==false).map(d=>({label:d.label,stakeholder:d.stakeholder,value:d.value,kind:d.kind,tier:d.tier,annual:r?r.annual(d):null,pv:r?r.pv(d):null})):[],
     upside:m?m.upside:[],cfo:cf.cfo?{verdict:cf.cfo.verdict,objections:(cf.cfo.objections||[]).map(o=>({...o,status:cf.cfoStatus[o.id]||'open'}))}:null,keptCards:kept.map(c=>({id:c.id,agent:c.agent,title:c.title,tier:c.tier})),pins:cf.pins};
   const ask=async(text)=>{
     const dialogue=[...ceo.dialogue,...(text?[{who:'team',text}]:[])];
@@ -1121,7 +1114,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
   const submit=async()=>{
     setSubmitMsg('');setBusyKey('submit',true);
     const stakeholders=STAKE.filter(k=>kept.some(c=>c.agent===k)).map(k=>({id:k,on:true,who:AGENTS[k].name,pressure:kept.filter(c=>c.agent===k).map(c=>c.title).join('; '),opp:kept.filter(c=>c.agent===k).map(c=>c.ifAct).filter(Boolean).join(' ')}));
-    const benefitLines=(m?.drivers||[]).filter(d=>d.included!==false).map(d=>({blabel:d.label,ann:annualOf(d,m)*1e6}));
+    const benefitLines=(m?.drivers||[]).filter(d=>d.included!==false).map(d=>({blabel:d.label,ann:(r?r.annual(d):0)*1e6}));
     const v=ceo.verdict;
     const verdictHtml=v?`<h3>CEO Agent verdict: ${v.decision}</h3><p>${v.summary}</p><ul>${(v.conditions||[]).map(c=>`<li>${c}</li>`).join('')}</ul><p><strong>First milestone:</strong> ${v.milestone}</p>${v.resilience?`<p><strong>Resilience:</strong> ${v.resilience}</p>`:''}<p><strong>Question for the class:</strong> ${v.debateQuestion}</p>`:'';
     try{
@@ -1356,9 +1349,10 @@ function App(){
       </div>
     </aside>
     <div className="content">
-      <div className="topbar"><div className="crumb"><b>{cf.brief.team||cf.brief.org||'New case'}</b>{cf.challenge?<> · {cf.challenge.title}</>:null}</div><a className="helplink" href="/agentr/welcome?stay=1" target="_blank" rel="noopener" title="Videos and user guide (opens in a new tab)">? Help &amp; resources</a><div className="saved">{saved?'✓ saved':''}</div></div>
+      <div className="topbar"><div className="crumb"><b>{cf.brief.team||cf.brief.org||'New case'}</b>{cf.challenge?<> · {cf.challenge.title}</>:null}</div><span className="licmark" title={LIC_LINE}>{LIC.demo&&<b>Demo · </b>}Confidential{LIC.licensee?<> · Licensed to {LIC.licensee}</>:null}</span><a className="helplink" href="/agentr/welcome?stay=1" target="_blank" rel="noopener" title="Videos and user guide (opens in a new tab)">? Help &amp; resources</a><div className="saved">{saved?'✓ saved':''}</div></div>
       <main><Cur {...props}/></main>
     </div>
+    {LIC.demo&&<div className="demo-wm" aria-hidden="true" style={{backgroundImage:`url("data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='460' height='260'><text x='20' y='150' transform='rotate(-24 230 130)' font-family='Inter,Arial' font-size='17' fill='#0d3b40'>DEMO · CONFIDENTIAL · ${(LIC.licensee||'').replace(/[<&'"]/g,'')}</text></svg>`)}")`}}/>}
     {chatWith&&<ChatDrawer agent={chatWith} cf={cf} set={set} onClose={()=>setChatWith(null)} budget={budget} setBudget={setBudget} context={chatContext(chatWith)}/>}
   </div>;
 }

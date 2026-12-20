@@ -7,6 +7,7 @@ const agents   = require('./agents');
 const agentsR  = require('./agents-r');
 const { agentRPublicHTML, agentRLoginHTML } = require('./agentr-pages');
 const { agentRWelcomeHTML, agentRGuideHTML } = require('./agentr-help');
+const { TERMS_VERSION, agentRTermsHTML } = require('./agentr-terms');
 // nodemailer removed — using Resend HTTP API instead (SMTP blocked on Render)
 const path     = require('path');
 const fs       = require('fs');
@@ -71,6 +72,19 @@ async function initDB() {
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS product TEXT DEFAULT 'sustcomp'`);
   // Admin-set passwords are also kept readable so the admin can look them up (admin page only).
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_plain TEXT`);
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS licensee TEXT DEFAULT ''`);
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_demo BOOLEAN DEFAULT FALSE`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS terms_acceptances (
+      id            SERIAL PRIMARY KEY,
+      user_id       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      username      TEXT,
+      licensee      TEXT,
+      terms_version TEXT,
+      ip            TEXT,
+      user_agent    TEXT,
+      accepted_at   TIMESTAMPTZ DEFAULT NOW()
+    )`);
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS email_status   TEXT DEFAULT 'pending'`);
   await pool.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS email_error    TEXT DEFAULT ''`);
   await pool.query(`
@@ -180,7 +194,7 @@ function requireAgentZeroApi(req, res, next) {
   next();
 }
 
-function requireAgentR(req, res, next) {
+function requireAgentRAccount(req, res, next) {
   const u = req.session.user;
   if (!u || !isAgentR(u)) return res.redirect('/agentr/login');
   if (new Date() > new Date(u.expiresAt))
@@ -188,10 +202,19 @@ function requireAgentR(req, res, next) {
   next();
 }
 
+// Demo accounts must accept the current evaluation terms before anything else.
+function requireAgentR(req, res, next) {
+  requireAgentRAccount(req, res, () => {
+    if (req.session.user.isDemo && !req.session.user.termsOk) return res.redirect('/agentr/terms');
+    next();
+  });
+}
+
 function requireAgentRApi(req, res, next) {
   const u = req.session.user;
   if (!u || !isAgentR(u)) return res.status(401).json({ error: 'Your session has expired. Please sign in again.' });
   if (new Date() > new Date(u.expiresAt)) return res.status(401).json({ error: 'Your access has expired.' });
+  if (u.isDemo && !u.termsOk) return res.status(403).json({ error: 'Please accept the evaluation terms first.' });
   next();
 }
 
@@ -240,7 +263,10 @@ async function signIn(req, res, product, page) {
       cohortName: user.cohort_name || '',
       expiresAt:  user.expires_at,
       apiKey:     user.api_key || '',
-      product:    userProduct
+      product:    userProduct,
+      licensee:   user.licensee || '',
+      isDemo:     !!user.is_demo,
+      termsOk:    !user.is_demo || (await pool.query('SELECT 1 FROM terms_acceptances WHERE user_id=$1 AND terms_version=$2 LIMIT 1', [user.id, TERMS_VERSION])).rowCount > 0
     };
     res.redirect(PRODUCT_HOME[product] || '/');
   } catch (e) {
@@ -266,6 +292,26 @@ app.get('/agentr/login', (req, res) => {
   res.send(agentRLoginHTML(req.query.msg === 'expired' ? 'Your access has expired. Please contact the administrator.' : ''));
 });
 app.post('/agentr/login', (req, res) => signIn(req, res, 'agentr', agentRLoginHTML));
+// Evaluation terms for demo accounts: shown once per version; each acceptance is logged.
+app.get('/agentr/terms', requireAgentRAccount, (req, res) => {
+  if (!req.session.user.isDemo || req.session.user.termsOk) return res.redirect('/agentr/welcome');
+  res.send(agentRTermsHTML(req.session.user));
+});
+app.post('/agentr/terms', requireAgentRAccount, async (req, res) => {
+  const u = req.session.user;
+  if (req.body.agree !== '1') return res.send(agentRTermsHTML(u, 'Please tick the box to accept the terms, or decline and sign out.'));
+  try {
+    await pool.query(
+      `INSERT INTO terms_acceptances (user_id, username, licensee, terms_version, ip, user_agent) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [u.id, u.username, u.licensee || u.cohortName || '', TERMS_VERSION, String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim(), String(req.headers['user-agent'] || '').slice(0, 400)]);
+    u.termsOk = true;
+    res.redirect('/agentr/welcome');
+  } catch (e) {
+    console.error('terms acceptance failed', e.message);
+    res.send(agentRTermsHTML(u, 'Your acceptance could not be recorded. Please try again.'));
+  }
+});
+
 // Resource centre (signed-in only): introduction with videos, the written guide, and their media.
 app.get('/agentr/welcome', requireAgentR, (req, res) => res.send(agentRWelcomeHTML(req.session.user)));
 app.get('/agentr/guide', requireAgentR, (req, res) => res.send(agentRGuideHTML()));
@@ -330,7 +376,8 @@ app.get('/admin', requireAdmin, async (req, res) => {
       pool.query(`
         SELECT u.*, c.name AS cohort_name,
           (SELECT COALESCE(SUM(a.cost_usd),0) FROM agent_usage a WHERE a.user_id = u.id) AS ai_cost,
-          (SELECT COUNT(*) FROM agent_usage a WHERE a.user_id = u.id)::int AS ai_calls
+          (SELECT COUNT(*) FROM agent_usage a WHERE a.user_id = u.id)::int AS ai_calls,
+          (SELECT MAX(t.accepted_at) FROM terms_acceptances t WHERE t.user_id = u.id AND t.terms_version = '${TERMS_VERSION}') AS terms_at
         FROM users u
         LEFT JOIN cohorts c ON u.cohort_id = c.id
         ORDER BY u.created_at DESC`),
@@ -366,15 +413,15 @@ app.post('/admin/cohorts/:id/delete', requireAdmin, async (req, res) => {
 
 // Users — create
 app.post('/admin/users', requireAdmin, async (req, res) => {
-  const { username, password, cohort_id, expires_at, product } = req.body;
+  const { username, password, cohort_id, expires_at, product, licensee, is_demo } = req.body;
   if (!username.trim() || !password || !expires_at)
     return res.redirect('/admin?msg=Username,+password+and+expiry+are+required');
   try {
     const hash = await bcrypt.hash(password, 10);
     await pool.query(
-      `INSERT INTO users (username, password_hash, cohort_id, expires_at, product, password_plain)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [username.trim(), hash, cohort_id || null, expires_at, PRODUCTS[product] ? product : 'sustcomp', password]);
+      `INSERT INTO users (username, password_hash, cohort_id, expires_at, product, password_plain, licensee, is_demo)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [username.trim(), hash, cohort_id || null, expires_at, PRODUCTS[product] ? product : 'sustcomp', password, String(licensee || '').trim().slice(0, 120), is_demo === '1']);
     res.redirect('/admin?msg=User+created+successfully');
   } catch (e) {
     res.redirect('/admin?msg=' + encodeURIComponent('Error: ' + e.message));
@@ -406,6 +453,12 @@ app.post('/admin/users/:id/expiry', requireAdmin, async (req, res) => {
   if (!req.body.expires_at) return res.redirect('/admin?msg=' + encodeURIComponent('Pick a new expiry date first'));
   await pool.query('UPDATE users SET expires_at=$1 WHERE id=$2', [req.body.expires_at, req.params.id]);
   res.redirect('/admin?msg=' + encodeURIComponent('Expiry date updated'));
+});
+
+// Users — licensee name (shown in confidentiality marks) and demo flag (demo accounts must accept the evaluation terms)
+app.post('/admin/users/:id/licence', requireAdmin, async (req, res) => {
+  await pool.query('UPDATE users SET licensee=$1, is_demo=$2 WHERE id=$3', [String(req.body.licensee || '').trim().slice(0, 120), req.body.is_demo === '1', req.params.id]);
+  res.redirect('/admin?msg=' + encodeURIComponent('Licence details updated. They apply at the user’s next sign-in.'));
 });
 
 // Users — switch which product the account signs in to
@@ -549,6 +602,7 @@ function serveApp(file, req, res, opts = {}) {
     window.__USERNAME__  = ${JSON.stringify(req.session.user.username)};
     window.__COHORT__    = ${JSON.stringify(req.session.user.cohortName)};
     window.__EXPIRES__   = ${JSON.stringify(req.session.user.expiresAt)};
+    window.__LICENSE__   = ${JSON.stringify({ licensee: req.session.user.licensee || req.session.user.cohortName || '', demo: !!req.session.user.isDemo }).replace(/</g, '\\u003c')};
   </script>`;
   res.send(html.replace('</head>', script + '</head>'));
 }
@@ -741,12 +795,29 @@ app.post('/api/agentr/run', requireAgentRApi, async (req, res) => {
   try {
     const { data, usage } = await agentsR.runAgent({ apiKey: u.apiKey, task, input: input || {}, pdfBase64: task === 'profiler' ? pdf : undefined });
     await logUsage(u, task, 'run', usage, true, 'agentr');
+    const sc = agentRGuard.scoreData(data);
+    if (sc >= 3) { guardLog(u, task, sc); return res.status(502).json({ error: 'The agent’s reply was withheld because it repeated confidential method text. Please try again.' }); }
     res.json({ data });
   } catch (e) {
     await logUsage(u, task, 'run', e.usage, false, 'agentr');
     console.error('agentr run failed', task, e.message);
     res.status(502).json({ error: e.message || 'The agent could not respond.' });
   }
+});
+
+// Replies that reproduce AgentR's proprietary prompt text are blocked before they reach the browser.
+const { makeGuard, REFUSAL } = require('./prompt-guard');
+const agentRGuard = makeGuard(agentsR.PROMPT_TEXTS);
+function guardLog(u, where, score) { console.warn(`prompt-guard: blocked ${where} reply for user ${u.username} (${score} prompt fingerprints)`); }
+
+// NPV+ calculations run here, not in the browser, so the method stays private.
+const npvEngine = require('./npv-engine');
+app.post('/api/agentr/compute', requireAgentRApi, (req, res) => {
+  try {
+    const m = req.body && req.body.model;
+    if (!m || typeof m !== 'object' || JSON.stringify(m).length > 200000) return res.status(400).json({ error: 'Invalid model' });
+    res.json({ result: npvEngine.computeModel(m) });
+  } catch (e) { res.status(400).json({ error: 'Could not compute the model' }); }
 });
 
 app.post('/api/agentr/chat', requireAgentRApi, async (req, res) => {
@@ -758,10 +829,12 @@ app.post('/api/agentr/chat', requireAgentRApi, async (req, res) => {
   try {
     const used = await chatsUsed(u.id, 'drafts_agentr', 'agentr');
     if (!witness && used >= CHAT_BUDGET) {
-      return res.status(429).json({ error: `Your team has used all ${CHAT_BUDGET} questions for this session.`, used, budget: CHAT_BUDGET });
+      return res.status(429).json({ error: `You have used all ${CHAT_BUDGET} questions for this session.`, used, budget: CHAT_BUDGET });
     }
-    const { text, usage } = await agentsR.chatAgent({ apiKey: u.apiKey, agentId: agent, question: String(question).slice(0, 4000), history, context });
+    let { text, usage } = await agentsR.chatAgent({ apiKey: u.apiKey, agentId: agent, question: String(question).slice(0, 4000), history, context });
     await logUsage(u, agent, witness ? 'witness' : 'chat', usage, true, 'agentr');
+    const sc = agentRGuard.score(text);
+    if (sc >= 3) { guardLog(u, 'chat:' + agent, sc); text = REFUSAL; }
     res.json({ text, used: witness ? used : used + 1, budget: CHAT_BUDGET });
   } catch (e) {
     await logUsage(u, agent, witness ? 'witness' : 'chat', e.usage, false, 'agentr');
@@ -1431,7 +1504,13 @@ function adminHTML(cohorts, users, submissions, msg) {
             ${Object.entries(PRODUCTS).map(([k, p]) => `<option value="${k}"${(u.product || 'sustcomp') === k ? ' selected' : ''}>${p.label}</option>`).join('')}
           </select>
           <button type="submit" style="background:none;border:none;color:#0070CC;cursor:pointer;font-size:0.68rem;text-decoration:underline;padding:0;font-family:inherit">switch</button>
-        </form></td>
+        </form>
+        ${u.product === 'agentr' ? `<form method="POST" action="/admin/users/${u.id}/licence" style="display:flex;gap:4px;margin-top:4px;align-items:center;flex-wrap:wrap" title="Licensee is shown in the confidentiality marks. Demo accounts must accept the evaluation terms.">
+          <input type="text" name="licensee" value="${htmlEsc(u.licensee || '')}" placeholder="Licensed to (organisation)" style="width:150px;font-size:0.68rem;padding:1px 4px;border:1px solid #ddd;border-radius:4px">
+          <label style="font-size:0.68rem;display:flex;gap:3px;align-items:center"><input type="checkbox" name="is_demo" value="1"${u.is_demo ? ' checked' : ''}>demo</label>
+          <button type="submit" style="background:none;border:none;color:#0070CC;cursor:pointer;font-size:0.68rem;text-decoration:underline;padding:0;font-family:inherit">save</button>
+        </form>
+        ${u.is_demo ? `<div style="font-size:0.66rem;margin-top:2px;color:${u.terms_at ? '#2E7D32' : '#B45309'}">${u.terms_at ? 'Terms accepted ' + fmtDt(u.terms_at) : 'Terms not yet accepted'}</div>` : ''}` : ''}</td>
       <td>${u.cohort_name || '<span style="color:#ccc">—</span>'}</td>
       <td style="white-space:nowrap">${u.password_plain
           ? `<code style="font-size:0.75rem;background:#F3F6FA;padding:1px 5px;border-radius:4px">${htmlEsc(u.password_plain)}</code>`
@@ -1637,6 +1716,13 @@ function adminHTML(cohorts, users, submissions, msg) {
             <option value="agentzero">AgentZero</option>
             <option value="agentr">AgentR</option>
           </select>
+        </div>
+        <div>
+          <label>Licensed to (AgentR)</label>
+          <input type="text" name="licensee" placeholder="Organisation name">
+        </div>
+        <div style="display:flex;align-items:flex-end;gap:6px">
+          <label style="display:flex;gap:5px;align-items:center;margin:0 0 10px"><input type="checkbox" name="is_demo" value="1" style="width:auto">Demo account (must accept evaluation terms)</label>
         </div>
         <div style="display:flex;align-items:flex-end">
           <button type="submit" class="sub-btn">Create user</button>
