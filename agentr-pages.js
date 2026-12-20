@@ -59,7 +59,7 @@ footer{padding:22px max(5vw,16px);font-size:13px;color:#6b7b7e;border-top:1px so
 </style></head><body>`;
 
 const TOPBAR = (signedIn) => `<header class="top"><a class="brand" href="/agentr"><b>R</b>STRATEGY COMPASS · AgentR</a>
-<nav><a href="/agentr/route">The route</a>${signedIn ? '<a href="/agentr/app">Continue</a><a href="/agentr/logout">Sign out</a>' : '<a href="/agentr/login">Sign in</a>'}</nav></header>`;
+<nav><a href="/agentr/route">The route</a>${signedIn ? '<a href="/agentr/welcome?stay=1">Resources</a><a href="/agentr/app">Continue</a><a href="/agentr/logout">Sign out</a>' : '<a href="/agentr/login">Sign in</a>'}</nav></header>`;
 
 const WAVES = `<svg viewBox="0 0 720 360" aria-hidden="true">
  <circle cx="560" cy="110" r="58" fill="#ff6a3d" opacity=".92"/>
@@ -95,7 +95,7 @@ function route(signedIn) {
   return `${HEAD('AgentR · Your route')}${TOPBAR(signedIn)}
 <section class="route">
   <h1>Your route through the Compass</h1>
-  <p class="sub">Five steps, about 90 minutes for a team. The agents research and argue; your team makes every call.</p>
+  <p class="sub">Five steps, about 90 minutes. The agents research and argue; your organisation makes every call.</p>
   ${STEPS.map(([n, t, d]) => `<div class="step"><span class="n">${n}</span><div><h3>${t}</h3><p>${d}</p></div></div>`).join('')}
   <div class="cta"><a class="btn p" href="/agentr/app">Start the brief</a><a class="btn s" href="/agentr">Back</a></div>
 </section>
@@ -110,7 +110,7 @@ function agentRLoginHTML(error = '') {
   return `${HEAD('AgentR · Sign in')}${TOPBAR(false)}
 <section class="hero" style="min-height:calc(100vh - 62px)">${WAVES}<div class="in" style="max-width:420px;margin:0">
   <h1 style="font-size:clamp(30px,4vw,42px)">Sign in to AgentR</h1>
-  <p style="margin-top:10px">Use the username and password your instructor gave your team.</p>
+  <p style="margin-top:10px">Use the username and password provided for your organisation.</p>
   ${error ? `<p style="margin-top:14px;background:rgba(239,68,68,.18);border:1px solid rgba(239,68,68,.45);color:#fecaca;border-radius:10px;padding:10px 12px;font-size:14px">${error}</p>` : ''}
   <form method="POST" action="/agentr/login" style="margin-top:22px;display:grid;gap:12px">
     <label style="font-size:14px;color:#cfe8e6">Username<input name="username" autocomplete="username" required autofocus style="display:block;width:100%;margin-top:5px;min-height:46px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.25);color:#fff;font-size:16px"></label>

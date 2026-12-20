@@ -6,6 +6,7 @@ const bcrypt   = require('bcryptjs');
 const agents   = require('./agents');
 const agentsR  = require('./agents-r');
 const { agentRPublicHTML, agentRLoginHTML } = require('./agentr-pages');
+const { agentRWelcomeHTML, agentRGuideHTML } = require('./agentr-help');
 // nodemailer removed — using Resend HTTP API instead (SMTP blocked on Render)
 const path     = require('path');
 const fs       = require('fs');
@@ -144,7 +145,7 @@ app.use(session({
 
 const isAgentZero = u => u && u.product === 'agentzero';
 const isAgentR = u => u && u.product === 'agentr';
-const PRODUCT_HOME = { sustcomp: '/', agentzero: '/agentzero', agentr: '/agentr/app' };
+const PRODUCT_HOME = { sustcomp: '/', agentzero: '/agentzero', agentr: '/agentr/welcome' };
 const homeOf = u => PRODUCT_HOME[(u && u.product) || 'sustcomp'] || '/';
 
 // SustComp pages: AgentZero accounts are sent to their own product.
@@ -153,7 +154,7 @@ function requireLogin(req, res, next) {
   if (new Date() > new Date(req.session.user.expiresAt))
     return req.session.destroy(() => res.redirect('/login?msg=expired'));
   if (isAgentZero(req.session.user)) return res.redirect('/agentzero');
-  if (isAgentR(req.session.user)) return res.redirect('/agentr/app');
+  if (isAgentR(req.session.user)) return res.redirect('/agentr/welcome');
   next();
 }
 
@@ -261,10 +262,14 @@ app.get('/agentzero/logout', (req, res) => req.session.destroy(() => res.redirec
 app.get('/agentr', (req, res) => res.send(agentRPublicHTML('landing', isAgentR(req.session.user))));
 app.get('/agentr/route', (req, res) => res.send(agentRPublicHTML('route', isAgentR(req.session.user))));
 app.get('/agentr/login', (req, res) => {
-  if (isAgentR(req.session.user)) return res.redirect('/agentr/app');
+  if (isAgentR(req.session.user)) return res.redirect('/agentr/welcome');
   res.send(agentRLoginHTML(req.query.msg === 'expired' ? 'Your access has expired. Please contact the administrator.' : ''));
 });
 app.post('/agentr/login', (req, res) => signIn(req, res, 'agentr', agentRLoginHTML));
+// Resource centre (signed-in only): introduction with videos, the written guide, and their media.
+app.get('/agentr/welcome', requireAgentR, (req, res) => res.send(agentRWelcomeHTML(req.session.user)));
+app.get('/agentr/guide', requireAgentR, (req, res) => res.send(agentRGuideHTML()));
+app.use('/agentr/media', requireAgentR, express.static(path.join(__dirname, 'media', 'agentr'), { maxAge: '1d' }));
 app.get('/agentr/logout', (req, res) => req.session.destroy(() => res.redirect('/agentr')));
 
 app.get('/logout', (req, res) => req.session.destroy(() => res.redirect('/login')));

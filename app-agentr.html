@@ -61,7 +61,8 @@ button{font-family:inherit}
 .topbar{display:flex;align-items:center;gap:1rem;padding:.7rem 1.6rem;background:var(--surface);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
 .crumb{font-size:.8rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .crumb b{color:var(--text);font-weight:600}
-.saved{margin-left:auto;font-size:.72rem;color:var(--muted);white-space:nowrap}
+.helplink{margin-left:auto;font-size:.76rem;font-weight:600;color:var(--text);text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:.28rem .7rem;white-space:nowrap}.helplink:hover{border-color:#ff6a3d;color:#c2410c}
+.saved{font-size:.72rem;color:var(--muted);white-space:nowrap}
 main{padding:1.2rem 1.6rem 2rem;max-width:1000px;width:100%;margin:0 auto}
 
 .zero{display:flex;gap:.7rem;align-items:center;background:var(--ink);color:#DCE6F1;border-radius:12px;padding:.65rem .85rem;margin-bottom:1rem;font-size:.85rem}
@@ -1350,12 +1351,12 @@ function App(){
       <div className="side-foot">
         <div><span>💬 {left} of {budget.budget} questions left</span><div className="meter"><i style={{width:`${100*left/(budget.budget||1)}%`}}/></div></div>
         {TTS_OK&&<label><input type="checkbox" checked={speakOn} onChange={e=>toggleSpeak(e.target.checked)}/>Agents speak replies</label>}
-        <a href="/agentr/route" target="_blank" rel="noopener">The route</a>
+        <a href="/agentr/welcome?stay=1" target="_blank" rel="noopener">Help &amp; resources</a>
         <a href="/agentr/logout">Sign out</a>
       </div>
     </aside>
     <div className="content">
-      <div className="topbar"><div className="crumb"><b>{cf.brief.team||cf.brief.org||'New case'}</b>{cf.challenge?<> · {cf.challenge.title}</>:null}</div><div className="saved">{saved?'✓ saved':''}</div></div>
+      <div className="topbar"><div className="crumb"><b>{cf.brief.team||cf.brief.org||'New case'}</b>{cf.challenge?<> · {cf.challenge.title}</>:null}</div><a className="helplink" href="/agentr/welcome?stay=1" target="_blank" rel="noopener" title="Videos and user guide (opens in a new tab)">? Help &amp; resources</a><div className="saved">{saved?'✓ saved':''}</div></div>
       <main><Cur {...props}/></main>
     </div>
     {chatWith&&<ChatDrawer agent={chatWith} cf={cf} set={set} onClose={()=>setChatWith(null)} budget={budget} setBudget={setBudget} context={chatContext(chatWith)}/>}
