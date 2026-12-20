@@ -301,6 +301,8 @@ app.get('/agentzero/logout', (req, res) => req.session.destroy(() => res.redirec
 
 // AgentR: public landing and route pages, its own sign-in, then the app.
 app.get('/agentr', (req, res) => res.send(agentRPublicHTML('landing', isAgentR(req.session.user))));
+// Book cover for the public landing and sign-in pages
+app.get('/agentr/book-cover.jpg', (req, res) => res.sendFile(path.join(__dirname, 'media', 'tud-cover.jpg'), { maxAge: '7d' }));
 app.get('/agentr/route', (req, res) => res.send(agentRPublicHTML('route', isAgentR(req.session.user))));
 app.get('/agentr/login', (req, res) => {
   if (isAgentR(req.session.user)) return res.redirect('/agentr/welcome');

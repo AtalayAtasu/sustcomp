@@ -27,7 +27,23 @@ h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;line-height:1.06}
 .top nav a{text-decoration:none;color:#bfe0dd}.top nav a:hover{color:#fff}
 .hero{position:relative;overflow:hidden;padding:clamp(40px,7vw,96px) max(5vw,16px) clamp(48px,7vw,90px);
   background:radial-gradient(120% 90% at 100% 0%,#14575c 0%,#0d3b40 55%,#0a2c30 100%);color:#f2fbfa}
-.hero svg{position:absolute;right:0;bottom:0;width:min(60vw,720px);height:auto;opacity:.95;pointer-events:none}
+.hero .compass{position:absolute;right:max(3vw,16px);top:50%;transform:translateY(-50%);width:min(40vw,500px);height:auto;pointer-events:none}
+@media(max-width:900px){.hero .compass{position:static;transform:none;display:block;width:min(86vw,420px);margin:0 auto 28px}}
+.hero .in{z-index:1}
+.book{background:#f4f8f8;border-top:1px solid #e3eaea}
+.bin{max-width:1180px;margin:0 auto;padding:clamp(28px,4vw,44px) max(5vw,16px);display:grid;grid-template-columns:140px minmax(0,1fr);gap:clamp(24px,4vw,48px);align-items:center}
+@media(max-width:640px){.bin{grid-template-columns:minmax(0,1fr)}.bin .cover{max-width:180px}}
+.bin .cover img{display:block;width:100%;height:auto;border-radius:6px;box-shadow:0 14px 34px rgba(10,44,48,.28)}
+.kick2{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#c2410c}
+.book h2{font-size:clamp(28px,3.2vw,38px);margin-top:6px}
+.book .subt{font-style:italic;color:#4b5b5e;font-size:18px;margin-top:4px}
+.book p{font-size:clamp(17px,1.7vw,20px);line-height:1.5;color:#26383b;max-width:52ch}
+.book p a{color:#0d3b40}
+.bookmini{display:flex;gap:12px;align-items:center;margin-top:26px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);text-decoration:none;color:#d7efed;font-size:13px;line-height:1.4;max-width:420px}
+.bookmini img{border-radius:3px;flex:none}
+.bookmini b{color:#fff;font-weight:600}
+.bookmini em{font-style:normal;color:#ffb59c;font-weight:600;white-space:nowrap}
+.bookmini:hover{background:rgba(255,255,255,.11)}
 .hero .in{position:relative;max-width:1180px;margin:0 auto}
 .kick{font-size:14px;font-weight:600;color:#ffb59c;margin-bottom:14px}
 .hero h1{font-size:clamp(34px,5.4vw,60px);letter-spacing:-.02em;max-width:15ch}
@@ -61,33 +77,67 @@ footer{padding:22px max(5vw,16px);font-size:13px;color:#6b7b7e;border-top:1px so
 const TOPBAR = (signedIn) => `<header class="top"><a class="brand" href="/agentr"><b>R</b>STRATEGY COMPASS · AgentR</a>
 <nav><a href="/agentr/route">The route</a>${signedIn ? '<a href="/agentr/welcome?stay=1">Resources</a><a href="/agentr/app">Continue</a><a href="/agentr/logout">Sign out</a>' : '<a href="/agentr/login">Sign in</a>'}</nav></header>`;
 
-const WAVES = `<svg viewBox="0 0 720 360" aria-hidden="true">
- <circle cx="560" cy="110" r="58" fill="#ff6a3d" opacity=".92"/>
- <path d="M420 230 l70-120 70 120z" fill="#1d6e72"/><path d="M490 110 l70 120 h-70z" fill="#155b60"/>
- <path d="M530 240 l50-84 50 84z" fill="#237a7d"/><path d="M580 156 l50 84 h-50z" fill="#1b6669"/>
- <path d="M0 268 C110 222 200 300 310 262 S510 210 620 252 S700 262 720 246 L720 360 L0 360Z" fill="#11555a"/>
- <path d="M0 308 C130 262 220 340 350 300 S560 258 660 296 S705 300 720 292 L720 360 L0 360Z" fill="#0b4146"/>
-</svg>`;
+// The Compass: the framework as three rings (echoing the book cover).
+// Outer ring: stakeholder pressures. Middle ring: paths to value. Centre: NPV+, stress-tested for climate.
+function compassSVG() {
+  const cx = 280, cy = 280, rad = (d) => (d - 90) * Math.PI / 180;
+  const pt = (r, d) => [cx + r * Math.cos(rad(d)), cy + r * Math.sin(rad(d))].map((v) => v.toFixed(1)).join(' ');
+  const seg = (r1, r2, a0, a1, fill) => `<path d="M${pt(r2, a0)} A${r2} ${r2} 0 0 1 ${pt(r2, a1)} L${pt(r1, a1)} A${r1} ${r1} 0 0 0 ${pt(r1, a0)}Z" fill="${fill}"/>`;
+  let defs = '', body = '', n = 0;
+  const label = (r, a0, a1, text, size, color) => {
+    const mid = (a0 + a1) / 2, id = 'cp' + (n++);
+    const up = ((mid % 360) + 360) % 360, bottom = up > 100 && up < 260;
+    defs += bottom
+      ? `<path id="${id}" d="M${pt(r, a1)} A${r} ${r} 0 0 0 ${pt(r, a0)}"/>`
+      : `<path id="${id}" d="M${pt(r, a0)} A${r} ${r} 0 0 1 ${pt(r, a1)}"/>`;
+    body += `<text font-family="Inter,sans-serif" font-size="${size}" font-weight="600" fill="${color}" letter-spacing=".04em"${bottom ? ' dy="5"' : ''}><textPath href="#${id}" startOffset="50%" text-anchor="middle">${text}</textPath></text>`;
+  };
+  const middle = [['COSTS', -60, 60], ['VALUE', 60, 180], ['MARKETS', 180, 300]];
+  body += `<circle cx="${cx}" cy="${cy}" r="230" fill="none" stroke="#1b6a71" stroke-width="64"/>`;
+  label(225, -70, 70, 'STAKEHOLDER PRESSURES', 15, '#e6f5f3');
+  label(225, 110, 250, 'STAKEHOLDER PRESSURES', 15, '#e6f5f3');
+  middle.forEach(([t, a0, a1]) => { body += seg(126, 190, a0 + 1.4, a1 - 1.4, '#f3a35f'); label(153, a0, a1, t, 15, '#3a1c0b'); });
+  body += `<circle cx="${cx}" cy="${cy}" r="118" fill="#ff6a3d"/><circle cx="${cx}" cy="${cy}" r="118" fill="url(#glow)"/>`;
+  body += ['Rethinking', 'the value', 'proposition'].map((w, i) => `<text x="${cx}" y="${cy - 30 + i * 30}" text-anchor="middle" font-family="'Space Grotesk',sans-serif" font-size="27" font-weight="700" fill="#fff">${w}</text>`).join('');
+  body += `<text x="${cx}" y="${cy + 52}" text-anchor="middle" font-family="Inter,sans-serif" font-size="12.5" font-weight="600" fill="#fff4ec">for climate change</text>`;
+  body += `<text x="${cx}" y="${cy + 68}" text-anchor="middle" font-family="Inter,sans-serif" font-size="12.5" font-weight="600" fill="#fff4ec">and resilience</text>`;
+  body += `<circle cx="${cx}" cy="${cy}" r="272" fill="none" stroke="#6fb3ad" stroke-opacity=".35" stroke-dasharray="2 7"/>`;
+  return `<svg class="compass" viewBox="0 0 560 560" role="img" aria-label="Stakeholder pressures, then costs, value and markets, around rethinking the value proposition for climate change and resilience">
+<defs><radialGradient id="glow" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>${defs}</defs>${body}</svg>`;
+}
+const COMPASS = compassSVG();
+
+// The book behind the thinking (public; cover served from /agentr/book-cover.jpg).
+const BOOK_URL = 'https://mybook.to/theultimatedisruption';
+const BOOK = `<section class="book"><div class="bin">
+  <a href="${BOOK_URL}" target="_blank" rel="noopener" class="cover"><img src="/agentr/book-cover.jpg" alt="The Ultimate Disruption book cover" width="160" height="241" loading="lazy"></a>
+  <div>
+    <p>Based on decades of research and work with industry, set out in <a href="${BOOK_URL}" target="_blank" rel="noopener"><b><i>The Ultimate Disruption</i></b></a> (Harvard Business Review Press, 2027).</p>
+    <div class="cta"><a class="btn p" href="${BOOK_URL}" target="_blank" rel="noopener">Pre-order the book</a></div>
+  </div>
+</div></section>`;
+const BOOK_MINI = `<a class="bookmini" href="${BOOK_URL}" target="_blank" rel="noopener"><img src="/agentr/book-cover.jpg" alt="" width="46" height="69"><span>Based on decades of research, set out in <b>The Ultimate Disruption</b> <em>Pre-order →</em></span></a>`;
 
 const FOOT = `<footer>© 2026 AcpitConsulting · Sustainability Strategy Compass · AgentR</footer></body></html>`;
 
 function landing(signedIn) {
   return `${HEAD('AgentR · Strategy Compass')}${TOPBAR(signedIn)}
-<section class="hero">${WAVES}<div class="in">
+<section class="hero">${COMPASS}<div class="in">
   <div class="kick">Sustainability and resilience strategy</div>
   <h1>Turn sustainability and resilience challenges into business opportunity</h1>
   <p>Your AI tool to get insight into your sustainability and resilience challenges, to formulate strategies to turn these into business opportunities, and to evaluate the profitability and resilience of the strategies.</p>
   <div class="cta"><a class="btn p" href="/agentr/route">Start</a><a class="btn s" href="${signedIn ? '/agentr/app' : '/agentr/login'}">${signedIn ? 'Continue your case' : 'Sign in'}</a></div>
   <div class="pillars">
-    <div><b>Insight</b>The stakeholder and climate pressures that can move your financials</div>
-    <div><b>Strategy</b>Options with a proof-of-concept segment and a route to market</div>
-    <div><b>Profit and resilience</b>NPV+, tested against a climate stress case</div>
+    <div><b>Insight</b>The pressures that can move your business</div>
+    <div><b>Strategy</b>Options to turn them into opportunity</div>
+    <div><b>Profit and resilience</b>Whether it pays, and holds up under climate stress</div>
   </div>
 </div></section>
 <div class="band"><div class="uniq">
   <svg width="46" height="46" viewBox="0 0 34 34" aria-hidden="true" style="flex:none"><circle cx="17" cy="17" r="15" fill="none" stroke="#0d3b40" stroke-width="2"/><path d="M17 5 L20 17 L17 29 L14 17Z" fill="#ff6a3d"/><circle cx="17" cy="17" r="2.4" fill="#0d3b40"/></svg>
   <p><strong>Not a blank chat.</strong> ${FRAMEWORK_LINE}</p>
 </div></div>
+${BOOK}
 ${FOOT}`;
 }
 
@@ -108,7 +158,7 @@ function agentRPublicHTML(view, signedIn) {
 
 function agentRLoginHTML(error = '') {
   return `${HEAD('AgentR · Sign in')}${TOPBAR(false)}
-<section class="hero" style="min-height:calc(100vh - 62px)">${WAVES}<div class="in" style="max-width:420px;margin:0">
+<section class="hero" style="min-height:calc(100vh - 62px)">${COMPASS}<div class="in" style="max-width:420px;margin:0">
   <h1 style="font-size:clamp(30px,4vw,42px)">Sign in to AgentR</h1>
   <p style="margin-top:10px">Use the username and password provided for your organisation.</p>
   ${error ? `<p style="margin-top:14px;background:rgba(239,68,68,.18);border:1px solid rgba(239,68,68,.45);color:#fecaca;border-radius:10px;padding:10px 12px;font-size:14px">${error}</p>` : ''}
@@ -117,6 +167,7 @@ function agentRLoginHTML(error = '') {
     <label style="font-size:14px;color:#cfe8e6">Password<input type="password" name="password" autocomplete="current-password" required style="display:block;width:100%;margin-top:5px;min-height:46px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.25);color:#fff;font-size:16px"></label>
     <button type="submit" class="btn p" style="border:0;cursor:pointer;justify-content:center;font-family:inherit">Sign in</button>
   </form>
+  ${BOOK_MINI}
 </div></section>
 ${FOOT}`;
 }
