@@ -7,7 +7,7 @@ const agents   = require('./agents');
 const agentsR  = require('./agents-r');
 const { agentRPublicHTML, agentRLoginHTML } = require('./agentr-pages');
 const { agentRWelcomeHTML, agentRGuideHTML } = require('./agentr-help');
-const { TERMS_VERSION, TERMS_TEXT, TERMS_SHA256, agentRTermsHTML } = require('./agentr-terms');
+const { TERMS_VERSION, TERMS_TEXT, TERMS_SHA256, agentRTermsHTML, agentRPrivacyHTML } = require('./agentr-terms');
 const { renderAdmin } = require('./admin-page');
 // nodemailer removed — using Resend HTTP API instead (SMTP blocked on Render)
 const path     = require('path');
@@ -322,6 +322,8 @@ app.get('/agentr/login', (req, res) => {
   res.send(agentRLoginHTML(req.query.msg === 'expired' ? 'Your access has expired. Please contact the administrator.' : ''));
 });
 app.post('/agentr/login', (req, res) => signIn(req, res, 'agentr', agentRLoginHTML));
+// Privacy notice for the acceptance record (public, linked from the terms page)
+app.get('/agentr/privacy', (req, res) => res.send(agentRPrivacyHTML()));
 // Evaluation terms for demo accounts: shown once per version; each acceptance is logged.
 app.get('/agentr/terms', requireAgentRAccount, (req, res) => {
   if (!req.session.user.isDemo || req.session.user.termsOk) return res.redirect('/agentr/welcome');
@@ -876,7 +878,7 @@ async function demoLimitReached(u, res) {
   if (!u.isDemo) return false;
   const spent = await demoSpendEur(u.id);
   if (spent < DEMO_LIMIT_EUR) return false;
-  res.status(402).json({ error: `This demo has used its AI budget of €${DEMO_LIMIT_EUR.toFixed(0)}. Please contact Acpit Consulting to continue.`, demo: { spentEur: spent, limitEur: DEMO_LIMIT_EUR } });
+  res.status(402).json({ error: `This demo has used its AI budget of €${DEMO_LIMIT_EUR.toFixed(0)}. Please contact ACPIT Consulting Inc to continue.`, demo: { spentEur: spent, limitEur: DEMO_LIMIT_EUR } });
   return true;
 }
 

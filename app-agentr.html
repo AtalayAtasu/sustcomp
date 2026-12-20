@@ -62,6 +62,7 @@ button{font-family:inherit}
 .crumb{font-size:.8rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .crumb b{color:var(--text);font-weight:600}
 .licmark{margin-left:auto;flex:none;font-size:.68rem;color:var(--muted);white-space:nowrap}
+.advice-foot{margin:2.2rem 0 .5rem;font-size:.72rem;color:var(--muted);text-align:center}
 .licmark b{color:#c2410c;font-weight:600}
 .demo-wm{position:fixed;inset:0;pointer-events:none;z-index:60;opacity:.07;background-repeat:repeat}
 .helplink{font-size:.76rem;font-weight:600;color:var(--text);text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:.28rem .7rem;white-space:nowrap}.helplink:hover{border-color:#ff6a3d;color:#c2410c}
@@ -229,7 +230,9 @@ Babel.registerPreset('react-classic',{presets:[[Babel.availablePresets['react'],
 <script type="text/babel" data-presets="react-classic">
 const {useState,useRef,useEffect,useMemo}=React;
 const LIC=window.__LICENSE__||{licensee:'',demo:false};
-const LIC_LINE=`Confidential${LIC.licensee?' · Licensed to '+LIC.licensee:''}${LIC.demo?' · Demo':''} · AgentR © Acpit Consulting`;
+const LIC_LINE=`Confidential${LIC.licensee?' · Licensed to '+LIC.licensee:''}${LIC.demo?' · Demo':''} · AgentR © ACPIT Consulting Inc`;
+const ADVICE_LINE='AI-generated for ideation; not advice. Decisions are the user’s own.';
+const ADVICE_HTML=`<p class="advice-note" style="margin-top:1.2em;padding-top:.6em;border-top:1px solid #e3eaea;font-size:.78em;color:#5B6B80">${ADVICE_LINE} ${LIC_LINE}</p>`;
 
 /* ─── PANEL ─── */
 const AGENTS={
@@ -356,7 +359,7 @@ function buildDeck(cf){
   const team=cf.brief.team||cf.brief.org||'Our organisation';const org=cf.brief.disguised?'':(cf.profile?.name||cf.brief.org||'');
   const date=new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
   const D=cf.deckCopy||{};const pick=(k,f)=>D[k]&&D[k][f];
-  const S=[];const slide=(cls,html)=>S.push(`<section class="slide ${cls}"><div class="frame">${html}<div class="lic">${esc(LIC_LINE)}</div></div></section>`);
+  const S=[];const slide=(cls,html)=>S.push(`<section class="slide ${cls}"><div class="frame">${html}<div class="lic">${esc(LIC_LINE)} · ${esc(ADVICE_LINE)}</div></div></section>`);
   const chip=(t,c)=>`<span class="chip" style="${c?`background:${c}22;color:${c};border-color:${c}55`:''}">${esc(t)}</span>`;
   const pts=(arr,cls)=>(arr||[]).length?`<ul class="pts anim ${cls||''}">${arr.slice(0,3).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'';
   const dLabel=d=>(D.driverLabels&&D.driverLabels[d.id])||trimW(d.label.replace(/^Avoided loss:\s*/i,'Avoided loss: '),4);
@@ -1123,7 +1126,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
         version:'agentr',groupName:cf.brief.team||cf.brief.org,members:cf.brief.members,industry:cf.profile?.sector||'',
         challengeName:cf.challenge?.title||'',challengeDesc:cf.challenge?.statement||'',lever:cf.leverMix.map(l=>LEVERS[l]?.label).join(' + '),
         stakeholders,benefitLines,npv5:r?r.npvPlus*1e6:0,npv10:r?r.npvPlus*1e6:0,capex:(parseFloat(m?.capex)||0)*1e6,rate:parseFloat(m?.wacc)||0,currency:cur,
-        pitch:ceo.pitch,consultantHtml:verdictHtml,reportHtml:cf.board?.html||'',presentationHtml:buildDeck(cf),agentr:cf})});
+        pitch:ceo.pitch,consultantHtml:verdictHtml?verdictHtml+ADVICE_HTML:'',reportHtml:cf.board?.html?cf.board.html+ADVICE_HTML:'',presentationHtml:buildDeck(cf),agentr:cf})});
       if(!resp.ok)throw new Error('Server error '+resp.status);
       const j=await resp.json();
       set(s=>({...s,submitted:true}));
@@ -1136,7 +1139,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
   const downloadDeck=()=>{const url=deckUrl();const a=document.createElement('a');a.href=url;a.download=`agentr-${(cf.brief.team||cf.brief.org||'case').replace(/[^a-z0-9]+/gi,'-').toLowerCase()}.html`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);};
   const openDeck=()=>{const url=deckUrl();const w=window.open(url,'_blank');if(!w)downloadDeck();setTimeout(()=>URL.revokeObjectURL(url),120000);};
   return<div>
-    <Zero>{!ceo.dialogue.length?'The CEO and CFO Agents are ready. Give your pitch in a few sentences, typed or spoken. The CEO Agent asks up to three questions and may call a stakeholder agent as a witness.':!v?'Answer the CEO Agent’s questions, then ask for the verdict.':'You have the verdict. Prepare the board pack and submit; the real closing happens in class.'}</Zero>
+    <Zero>{!ceo.dialogue.length?'The CEO and CFO Agents are ready. Give your pitch in a few sentences, typed or spoken. The CEO Agent asks up to three questions and may call a stakeholder agent as a witness.':!v?'Answer the CEO Agent’s questions, then ask for the verdict.':'You have the verdict. Prepare the board pack and presentation; the decision itself is your organisation’s.'}</Zero>
     <ActHead n={4} title="Pitch to the CEO"/>
     {r&&<div className="kpis">
       <div className="kpi"><div className="l">Conventional NPV</div><div className={`v ${r.conventional>=0?'pos':'neg'}`}>{money(r.conventional,cur)}</div></div>
@@ -1195,7 +1198,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
       {busy.boardpack&&<Loading id="npv" what="writing the memo"/>}
       <ErrorLine msg={errors.boardpack}/>
       <Stale show={!!cf.board&&stale('board')&&!busy.boardpack} text="The case changed since this memo was written." action={<button className="btn btn-s btn-sm" onClick={()=>run('boardpack',{...summary,ceoVerdict:v,dialogue:ceo.dialogue})}>Write it again</button>}/>
-      {cf.board?.html&&<div className="report" style={{marginTop:'.8rem'}} dangerouslySetInnerHTML={{__html:cf.board.html}}/>}
+      {cf.board?.html&&<div className="report" style={{marginTop:'.8rem'}} dangerouslySetInnerHTML={{__html:cf.board.html+ADVICE_HTML}}/>}
     </div>}
     {v&&cf.board?.html&&<div className="deckcard">
       <div style={{flex:1,minWidth:220}}><h2>Your board presentation</h2><p>An interactive deck built from your case: pressures, initiative, the NPV+ bridge, a live "what you need to believe" slider, and the verdicts. Use the arrow keys to present.</p></div>
@@ -1353,7 +1356,7 @@ function App(){
     </aside>
     <div className="content">
       <div className="topbar"><div className="crumb"><b>{cf.brief.team||cf.brief.org||'New case'}</b>{cf.challenge?<> · {cf.challenge.title}</>:null}</div><span className="licmark" title={LIC_LINE}>{LIC.demo&&<b>Demo · </b>}Confidential{LIC.licensee?<> · Licensed to {LIC.licensee}</>:null}</span><a className="helplink" href="/agentr/welcome?stay=1" target="_blank" rel="noopener" title="Videos and user guide (opens in a new tab)">? Help &amp; resources</a><div className="saved">{saved?'✓ saved':''}</div></div>
-      <main><Cur {...props}/></main>
+      <main><Cur {...props}/><p className="advice-foot">AgentR is an AI sparring partner for ideation, not advice. Outputs may be inaccurate; any decision based on them is your organisation’s own.</p></main>
     </div>
     {LIC.demo&&<div className="demo-wm" aria-hidden="true" style={{backgroundImage:`url("data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='460' height='260'><text x='20' y='150' transform='rotate(-24 230 130)' font-family='Inter,Arial' font-size='17' fill='#0d3b40'>DEMO · CONFIDENTIAL · ${(LIC.licensee||'').replace(/[<&'"]/g,'')}</text></svg>`)}")`}}/>}
     {chatWith&&<ChatDrawer agent={chatWith} cf={cf} set={set} onClose={()=>setChatWith(null)} budget={budget} setBudget={setBudget} context={chatContext(chatWith)}/>}
