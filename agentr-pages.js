@@ -113,10 +113,10 @@ const BOOK = `<section class="book"><div class="bin">
   <a href="${BOOK_URL}" target="_blank" rel="noopener" class="cover"><img src="/agentr/book-cover.jpg" alt="The Ultimate Disruption book cover" width="160" height="241" loading="lazy"></a>
   <div>
     <p>Based on decades of research and work with industry, set out in <a href="${BOOK_URL}" target="_blank" rel="noopener"><b><i>The Ultimate Disruption</i></b></a> (Harvard Business Review Press, 2027).</p>
-    <div class="cta"><a class="btn p" href="${BOOK_URL}" target="_blank" rel="noopener">Pre-order the book</a></div>
+    <div class="cta"><a class="btn p" href="${BOOK_URL}" target="_blank" rel="noopener">Buy the book</a></div>
   </div>
 </div></section>`;
-const BOOK_MINI = `<a class="bookmini" href="${BOOK_URL}" target="_blank" rel="noopener"><img src="/agentr/book-cover.jpg" alt="" width="46" height="69"><span>Based on decades of research, set out in <b>The Ultimate Disruption</b> <em>Pre-order →</em></span></a>`;
+const BOOK_MINI = `<a class="bookmini" href="${BOOK_URL}" target="_blank" rel="noopener"><img src="/agentr/book-cover.jpg" alt="" width="46" height="69"><span>Based on decades of research, set out in <b>The Ultimate Disruption</b> <em>Buy the book →</em></span></a>`;
 
 const FOOT = `<footer>© 2026 AcpitConsulting · Sustainability Strategy Compass · AgentR</footer></body></html>`;
 
