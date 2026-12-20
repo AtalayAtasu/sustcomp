@@ -8,6 +8,7 @@ const agentsR  = require('./agents-r');
 const { agentRPublicHTML, agentRLoginHTML } = require('./agentr-pages');
 const { agentRWelcomeHTML, agentRGuideHTML } = require('./agentr-help');
 const { TERMS_VERSION, agentRTermsHTML } = require('./agentr-terms');
+const { renderAdmin } = require('./admin-page');
 // nodemailer removed — using Resend HTTP API instead (SMTP blocked on Render)
 const path     = require('path');
 const fs       = require('fs');
@@ -367,7 +368,7 @@ app.get('/admin/test-email', requireAdmin, async (req, res) => {
 
 app.get('/admin', requireAdmin, async (req, res) => {
   try {
-    const [cohortsR, usersR, subsR] = await Promise.all([
+    const [cohortsR, usersR, subsR, spendR] = await Promise.all([
       pool.query(`
         SELECT c.*, COUNT(u.id)::int AS user_count
         FROM cohorts c
@@ -383,9 +384,13 @@ app.get('/admin', requireAdmin, async (req, res) => {
         ORDER BY u.created_at DESC`),
       pool.query(`
         SELECT id, username, cohort_name, group_name, challenge_name, submitted_at, version, email_status, email_error
-        FROM submissions ORDER BY submitted_at DESC LIMIT 100`)
+        FROM submissions ORDER BY submitted_at DESC LIMIT 100`),
+      pool.query(`SELECT COALESCE(SUM(cost_usd),0) AS usd FROM agent_usage WHERE created_at >= date_trunc('month', NOW())`)
     ]);
-    res.send(adminHTML(cohortsR.rows, usersR.rows, subsR.rows, req.query.msg));
+    res.send(renderAdmin({
+      cohorts: cohortsR.rows, users: usersR.rows, submissions: subsR.rows, msg: req.query.msg,
+      monthSpendUsd: Number(spendR.rows[0].usd), PRODUCTS, htmlEsc, fmtDt, DEMO_LIMIT_EUR, USD_PER_EUR, TERMS_VERSION,
+    }));
   } catch (e) {
     console.error(e);
     res.status(500).send('Error: ' + e.message);
