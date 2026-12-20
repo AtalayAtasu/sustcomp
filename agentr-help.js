@@ -257,10 +257,10 @@ function agentRGuideHTML() {
         <li><b>Three paths to value.</b> Lowering costs, earning customers’ willingness to pay, or opening new markets.</li>
         <li><b>Compare with the disrupted baseline, not today.</b> The pressure arrives whether or not you act; losses you avoid count as value.</li>
         <li><b>Count only what evidence supports.</b> Each number is tiered: T1 hard, T2 estimable, T3 not yet quantifiable. T3 items are listed but kept out of the numbers.</li>
-        <li><b>Test resilience.</b> Every strategy is first proven in one segment (product × customer × geography) and checked against physical climate risk, such as flood, heat or drought.</li>
+        <li><b>Test resilience.</b> Every strategy is first proven in one segment (product × customer × geography) and checked against physical climate risk, such as flood, heat or drought. The stress case compares the loss with and without your plan when the hazard strikes hard; the difference is the <b>value of resilience</b>, positive when the plan protects you and negative when it adds exposure.</li>
       </ul>
       <p style="margin-top:14px">The result is three numbers side by side:</p>
-      <div class="three"><div><b>Conventional NPV</b><span>costs and direct savings only</span></div><div class="hot"><b>NPV+</b><span>with stakeholder value</span></div><div><b>NPV+ under climate stress</b><span>the same case in a bad climate year</span></div></div>
+      <div class="three"><div><b>Conventional NPV</b><span>costs and direct savings only</span></div><div class="hot"><b>NPV+</b><span>with stakeholder value</span></div><div><b>NPV+ under climate stress</b><span>the case when the main hazard strikes hard</span></div></div>
     </section>
 
     <section id="agents"><h2>2. What the agents do</h2>

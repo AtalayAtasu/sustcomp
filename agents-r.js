@@ -54,23 +54,23 @@ TASKS.resilience = {
 
 // Act 3: adaptation and avoided climate loss in the model, plus a climate stress figure.
 TASKS.npv = { ...T.npv, prompt: swap(swap(T.npv.prompt, 'Pick the single most uncertain material driver as "keyDriver".',
-  `Use the Resilience Agent's work ("levers.resilience" when present): adaptation spend is "project"; a climate loss avoided by the strategy can be an avoided-loss driver only if it is not already inside the disrupted-baseline driver. Then size "climateStress": the average annual loss (negative, millions) if the main climate hazard strikes during the horizon despite the plan, from the Resilience Agent's climate shock where sensible. It is shown as a separate stress figure and is never added to NPV+. `, 'before'),
-  '"keyDriver": "D2",', '"climateStress": {"annual": number, "rationale": "...", "tier": "T1|T2|T3"}, "keyDriver": "D2",', 'replace') };
+  `Use the Resilience Agent's work ("levers.resilience" when present): adaptation spend is "project"; a climate loss avoided by the strategy can be an avoided-loss driver only if it is not already inside the disrupted-baseline driver. Then size "climateStress", a severe-but-plausible climate scenario: the main hazard strikes hard during the horizon. Give two numbers, each the ADDITIONAL average annual loss (negative, millions) beyond what the model already assumes: "withoutPlan" if the company does not act, and "withPlan" with the strategy in place. A strategy that mitigates the hazard has a smaller loss with the plan; one that adds exposure (for example a new site in a flood zone) has a larger one. The app computes NPV+ under climate stress = NPV+ + (withPlan - withoutPlan) x annuity, and the difference is the value of resilience. It is a scenario shown beside NPV+, never added to it. `, 'before'),
+  '"keyDriver": "D2",', '"climateStress": {"withoutPlan": number, "withPlan": number, "rationale": "the scenario in one sentence, and why the plan changes the loss", "tier": "T1|T2|T3"}, "keyDriver": "D2",', 'replace') };
 TASKS.cfo = { ...T.cfo, prompt: swap(T.cfo.prompt, 'The model is deliberately simple;',
-  `Check the climate stress figure too: is the shock credible and consistent with the Resilience Agent, and would the case survive it? `, 'before') };
+  `Check the climate stress case too: are the extra losses with and without the plan credible and consistent with the Resilience Agent, is the difference between them (the value of resilience) justified rather than assumed, and would the case survive the shock? `, 'before') };
 
 // Act 4: resilience and proof of concept reach the boardroom.
 TASKS.ceo_question = { ...T.ceo_question, prompt: swap(T.ceo_question.prompt, 'If one number rests on',
-  `At least one of your questions must probe the proof-of-concept segment or the strategy's resilience to climate shocks (see "results.npvPlusClimateStress"). `, 'before') };
+  `At least one of your questions must probe the proof-of-concept segment or the strategy's resilience to climate shocks (see "results.npvPlusClimateStress" and "results.valueOfResilience"). `, 'before') };
 TASKS.ceo_verdict = { ...T.ceo_verdict, prompt: swap(swap(T.ceo_verdict.prompt, '"debateQuestion":',
   '"resilience": "one sentence on whether the strategy is resilient to the climate stress case", "debateQuestion":', 'before'),
   'an input to the class discussion,', 'an input to the organisation\'s own decision,', 'replace') };
 TASKS.pitchplan = { ...T.pitchplan, prompt: swap(T.pitchplan.prompt, 'risks and how they are handled,',
   'risks and how they are handled, including climate resilience and the NPV+ under climate stress,', 'replace') };
 TASKS.boardpack = { ...T.boardpack, prompt: swap(T.boardpack.prompt, '(6) risks, the CFO',
-  '(5b) proof of concept and climate resilience: the proof-of-concept segment and route to market, the main physical climate hazards, adaptation measures, and NPV+ under climate stress ("npvPlusClimateStress"); (6) risks, the CFO', 'replace') };
+  '(5b) proof of concept and climate resilience: the proof-of-concept segment and route to market, the main physical climate hazards, adaptation measures, NPV+ under climate stress ("npvPlusClimateStress") and the value of resilience ("valueOfResilience": how much more the plan is worth when the hazard strikes; negative if it adds exposure); (6) risks, the CFO', 'replace') };
 TASKS.deck = { ...T.deck, prompt: swap(swap(swap(T.deck.prompt, '"debate" (the class question,', '"debate" (the open question for the board to discuss,', 'replace'), '"cfo" (the CFO\'s view),',
-  '"resilience" (proof of concept and climate resilience: the segment, the main hazard and the response, and NPV+ under climate stress), "cfo" (the CFO\'s view),', 'replace'),
+  '"resilience" (proof of concept and climate resilience: the segment, the main hazard and the response, NPV+ under climate stress and the value of resilience), "cfo" (the CFO\'s view),', 'replace'),
   '"cfo": {"headline"', '"resilience": {"headline": "...", "bullets": ["..."]}, "cfo": {"headline"', 'replace') };
 TASKS.interject = { ...T.interject, prompt: swap(T.interject.prompt, '"agent": "soc|eco|reg|inv|wtp|cost|mkt"',
   '"agent": "soc|eco|reg|inv|wtp|cost|mkt|resilience"', 'replace') };

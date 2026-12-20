@@ -345,7 +345,7 @@ function deckInput(cf){
     resilience:cf.levers?.resilience?{rating:cf.levers.resilience.rating,summary:cf.levers.resilience.summary,hazards:cf.levers.resilience.hazards,climateShock:cf.levers.resilience.climateShock}:null,
     keptCards:keptCards(cf).map(c=>({id:c.id,agent:AGENTS[c.agent].role,title:c.title,horizon:c.horizon,magnitude:c.magnitude,tier:c.tier})),
     challenger:(cf.challenger?.objections||[]).map(o=>({objection:o.text,teamAnswer:cf.answers[o.id]||'',status:(cf.challengerReview?.reviews||[]).find(x=>x.id===o.id)?.status||'open'})),
-    results:r?{currency:cur,conventionalNPV:money(r.conventional,cur),npvPlus:money(r.npvPlus,cur),costOfInaction:money(r.inaction,cur),ofWhichAvoidedAndInNpvPlus:money(r.avoidedPV,cur),npvPlusClimateStress:r.hasStress?money(r.npvStress,cur):null,horizonYears:m.horizon,wacc:m.wacc,keyDriver:r.keyDriver?.label,breakeven:r.breakeven}:null,
+    results:r?{currency:cur,conventionalNPV:money(r.conventional,cur),npvPlus:money(r.npvPlus,cur),costOfInaction:money(r.inaction,cur),ofWhichAvoidedAndInNpvPlus:money(r.avoidedPV,cur),npvPlusClimateStress:r.hasStress?money(r.npvStress,cur):null,valueOfResilience:r.hasStress?money(r.resilienceValue,cur):null,horizonYears:m.horizon,wacc:m.wacc,keyDriver:r.keyDriver?.label,breakeven:r.breakeven}:null,
     drivers:m?m.drivers.filter(d=>d.included!==false).map(d=>({id:d.id,label:d.label,stakeholder:d.stakeholder==='project'?'project':AGENTS[d.stakeholder]?.role,presentValue:r?money(r.pv(d),cur):null,avoidedLoss:!!d.avoided})):[],
     upside:m?.upside||[],cfo:cf.cfo?{verdict:cf.cfo.verdict,verdictText:cf.cfo.verdictText,objections:(cf.cfo.objections||[]).map(o=>({severity:o.severity,text:o.text,status:cf.cfoStatus[o.id]||'open'}))}:null,
     ceoVerdict:vd?{decision:vd.decision,summary:vd.summary,resilience:vd.resilience,conditions:vd.conditions,milestone:vd.milestone,debateQuestion:vd.debateQuestion}:null};
@@ -372,7 +372,7 @@ function buildDeck(cf){
   }
   if(opt&&(opt.pocSegment||cf.levers?.resilience)){
     const RS=cf.levers?.resilience;const poc=opt.pocSegment||{};
-    const fallback=[opt.climateRisk?.risk&&('Main climate risk: '+trimW(opt.climateRisk.risk,14)),opt.climateRisk?.response&&('Response: '+trimW(opt.climateRisk.response,14)),r&&r.hasStress&&('NPV+ under climate stress: '+money(r.npvStress,cur))].filter(Boolean);
+    const fallback=[opt.climateRisk?.risk&&('Main climate risk: '+trimW(opt.climateRisk.risk,14)),opt.climateRisk?.response&&('Response: '+trimW(opt.climateRisk.response,14)),r&&r.hasStress&&('NPV+ under climate stress: '+money(r.npvStress,cur)+(r.resilienceValue>=0?' (resilience adds ':' (exposure costs ')+money(Math.abs(r.resilienceValue),cur)+')')].filter(Boolean);
     slide('',`<div class="eyebrow anim">Proof of concept and resilience</div><h2 class="anim">${esc(pick('resilience','headline')||'Where we prove it, and how it holds up')}</h2><div class="row anim">${[poc.product,poc.customer,poc.geography].filter(Boolean).map(x=>chip(trimW(x,6),'#FF8A63')).join('')}${RS?chip('resilience '+RS.rating,'#2BB3A3'):''}</div>${pts(pick('resilience','bullets')||fallback)}`);
   }
   if(m&&r){
@@ -486,6 +486,7 @@ ${S.join('\n')}
 async function runTask(task,input,pdf){
   const r=await fetch('/api/agentr/run',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({task,input,pdf})});
   let j={};try{j=await r.json();}catch(e){}
+  window.dispatchEvent(new Event('agentr-spend'));
   if(!r.ok)throw new Error(j.error||('Server error '+r.status));
   return j.data;
 }
@@ -1000,7 +1001,7 @@ function Act3({cf,set,busy,run,errors,openChat,ijs,stale}){
   const ud=(id,k,v)=>set(s=>({...s,model:{...s.model,drivers:s.model.drivers.map(d=>d.id===id?{...d,[k]:v}:d)}}));
   const base={profile:cf.profile,challenge:cf.challenge,option:opt,leverMix:cf.leverMix,levers:cf.levers,keptCards:kept,pins:cf.pins,valueProposition:cf.vp,challengerReview:cf.challengerReview};
   const cfo=cf.cfo;
-  const results=r?{conventionalNPV:r.conventional,npvPlus:r.npvPlus,costOfInactionPV:r.inaction,avoidedLossInNpvPlusPV:r.avoidedPV,npvPlusClimateStress:r.hasStress?r.npvStress:null,breakeven:r.breakeven,keyDriver:r.keyDriver?.label}:null;
+  const results=r?{conventionalNPV:r.conventional,npvPlus:r.npvPlus,costOfInactionPV:r.inaction,avoidedLossInNpvPlusPV:r.avoidedPV,npvPlusClimateStress:r.hasStress?r.npvStress:null,valueOfResilience:r.hasStress?r.resilienceValue:null,breakeven:r.breakeven,keyDriver:r.keyDriver?.label}:null;
   const blockingOpen=(cfo?.objections||[]).some(o=>o.severity==='blocking'&&!cf.cfoStatus[o.id]);
   const applySuggestion=o=>{
     const sg=o.suggestion||{};
@@ -1019,7 +1020,7 @@ function Act3({cf,set,busy,run,errors,openChat,ijs,stale}){
         <div className="kpi"><div className="l">Conventional NPV</div><div className={`v ${r.conventional>=0?'pos':'neg'}`}>{money(r.conventional,cur)}</div><div className="s">costs only</div></div>
         <div className="kpi"><div className="l">NPV+</div><div className={`v ${r.npvPlus>=0?'pos':'neg'}`}>{money(r.npvPlus,cur)}</div><div className="s">with stakeholder value</div></div>
         <div className="kpi"><div className="l">Cost of inaction</div><div className="v neg">{money(r.inaction,cur)}</div><div className="s">if you don't act · {inactionNote(r,cur)}</div></div>
-        <div className="kpi" style={{borderColor:'#FDBA8C'}}><div className="l">NPV+ under climate stress</div><div className={`v ${r.npvStress>=0?'pos':'neg'}`}>{r.hasStress?money(r.npvStress,cur):'—'}</div><div className="s">{r.hasStress?`if the main climate hazard hits (${money(r.stressPV,cur)})`:'no stress case yet'}</div></div>
+        <div className="kpi" style={{borderColor:'#FDBA8C'}}><div className="l">NPV+ under climate stress</div><div className={`v ${r.npvStress>=0?'pos':'neg'}`}>{r.hasStress?money(r.npvStress,cur):'—'}</div><div className="s">{r.hasStress?(r.resilienceValue>=0?`if the hazard strikes hard · value of resilience +${money(r.resilienceValue,cur)}`:`if the hazard strikes hard · the plan adds exposure (${money(r.resilienceValue,cur)})`):r.legacyStress?'rebuild the model for the new stress case':'no stress case yet'}</div></div>
         <div className="kpi"><div className="l">Break-even</div><div className="v">{r.keyDriver&&r.breakeven!==null?`${r.breakeven.toFixed(r.keyDriver.kind==='abs'?1:2)}${r.keyDriver.kind==='abs'?'m':'%'}`:'—'}</div><div className="s">{r.keyDriver?.label||'key driver'}</div></div>
       </div>
       <div className="card">
@@ -1028,7 +1029,7 @@ function Act3({cf,set,busy,run,errors,openChat,ijs,stale}){
         {m.intro&&<div className="quote">“{m.intro}”</div>}
         <Waterfall m={m} r={r}/>
         {m.inaction&&<div className="hint" style={{marginTop:'.3rem'}}><b>Cost of inaction:</b> {m.inaction.rationale} <Tier t={m.inaction.tier}/></div>}
-        {m.climateStress&&<div className="hint" style={{marginTop:'.3rem'}}><b>Climate stress:</b> {m.climateStress.rationale} <Tier t={m.climateStress.tier}/></div>}
+        {m.climateStress&&<div className="hint" style={{marginTop:'.3rem'}}><b>Climate stress:</b> {m.climateStress.rationale}{r.hasStress&&<> Extra loss per year: {money(m.climateStress.withoutPlan,cur)} without the plan, {money(m.climateStress.withPlan,cur)} with it.</>} <Tier t={m.climateStress.tier}/></div>}
       </div>
       <div className="card">
         <h2>Assumptions</h2>
@@ -1093,7 +1094,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
   const [reply,setReply]=useState('');
   const [submitMsg,setSubmitMsg]=useState('');
   const summary={brief:{team:cf.brief.team,org:cf.brief.org,scope:cf.brief.scope,disguised:cf.brief.disguised},profile:cf.profile,challenge:cf.challenge,option:opt,leverMix:cf.leverMix,valueProposition:cf.vp,
-    results:r?{conventionalNPV:r.conventional,npvPlus:r.npvPlus,costOfInactionPV:r.inaction,avoidedLossInNpvPlusPV:r.avoidedPV,npvPlusClimateStress:r.hasStress?r.npvStress:null,breakeven:r.breakeven,keyDriver:r.keyDriver?.label,currency:cur}:null,
+    results:r?{conventionalNPV:r.conventional,npvPlus:r.npvPlus,costOfInactionPV:r.inaction,avoidedLossInNpvPlusPV:r.avoidedPV,npvPlusClimateStress:r.hasStress?r.npvStress:null,valueOfResilience:r.hasStress?r.resilienceValue:null,breakeven:r.breakeven,keyDriver:r.keyDriver?.label,currency:cur}:null,
     drivers:m?m.drivers.filter(d=>d.included!==false).map(d=>({label:d.label,stakeholder:d.stakeholder,value:d.value,kind:d.kind,tier:d.tier,annual:r?r.annual(d):null,pv:r?r.pv(d):null})):[],
     upside:m?m.upside:[],cfo:cf.cfo?{verdict:cf.cfo.verdict,objections:(cf.cfo.objections||[]).map(o=>({...o,status:cf.cfoStatus[o.id]||'open'}))}:null,keptCards:kept.map(c=>({id:c.id,agent:c.agent,title:c.title,tier:c.tier})),pins:cf.pins};
   const ask=async(text)=>{
@@ -1141,7 +1142,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
       <div className="kpi"><div className="l">Conventional NPV</div><div className={`v ${r.conventional>=0?'pos':'neg'}`}>{money(r.conventional,cur)}</div></div>
       <div className="kpi"><div className="l">NPV+</div><div className={`v ${r.npvPlus>=0?'pos':'neg'}`}>{money(r.npvPlus,cur)}</div></div>
       <div className="kpi"><div className="l">Cost of inaction</div><div className="v neg">{money(r.inaction,cur)}</div><div className="s">{inactionNote(r,cur)}</div></div>
-      <div className="kpi" style={{borderColor:'#FDBA8C'}}><div className="l">NPV+ under climate stress</div><div className={`v ${r.npvStress>=0?'pos':'neg'}`}>{r.hasStress?money(r.npvStress,cur):'—'}</div></div>
+      <div className="kpi" style={{borderColor:'#FDBA8C'}}><div className="l">NPV+ under climate stress</div><div className={`v ${r.npvStress>=0?'pos':'neg'}`}>{r.hasStress?money(r.npvStress,cur):'—'}</div>{r.hasStress&&<div className="s">value of resilience {r.resilienceValue>=0?'+':''}{money(r.resilienceValue,cur)}</div>}</div>
       <div className="kpi"><div className="l">CFO verdict</div><div className="v" style={{fontSize:'1.05rem'}}>{cf.cfo?.verdict||'—'}</div></div>
     </div>}
     {!ceo.dialogue.length&&<div className="card">
@@ -1226,7 +1227,8 @@ function App(){
       if(d.state)set({...init(),...d.state});
       else{set(init());try{localStorage.removeItem(DKEY);}catch(e){}}
     }).catch(()=>{}).finally(()=>{loadedRef.current=true;});
-    fetch('/api/agentr/budget').then(r=>r.json()).then(j=>{if(j&&j.budget)setBudget(j);}).catch(()=>{});
+    const loadBudget=()=>fetch('/api/agentr/budget').then(r=>r.json()).then(j=>{if(j&&j.budget)setBudget(j);}).catch(()=>{});
+    loadBudget();window.addEventListener('agentr-spend',loadBudget);
   },[]);
   useEffect(()=>{
     if(!loadedRef.current)return;
@@ -1343,6 +1345,7 @@ function App(){
       </div>
       <div className="side-foot">
         <div><span>💬 {left} of {budget.budget} questions left</span><div className="meter"><i style={{width:`${100*left/(budget.budget||1)}%`}}/></div></div>
+        {budget.demo&&(()=>{const d=budget.demo,f=Math.min(1,d.spentEur/(d.limitEur||1));return<div title="Demo accounts have a fixed AI budget for research and reviews"><span style={{color:f>=.8?'#ffb59c':undefined}}>Demo AI budget: €{d.spentEur.toFixed(2)} of €{d.limitEur.toFixed(0)} used{f>=1?' · limit reached':f>=.8?' · nearly used':''}</span><div className="meter"><i style={{width:`${100*f}%`,background:f>=.8?'#ff6a3d':undefined}}/></div></div>;})()}
         {TTS_OK&&<label><input type="checkbox" checked={speakOn} onChange={e=>toggleSpeak(e.target.checked)}/>Agents speak replies</label>}
         <a href="/agentr/welcome?stay=1" target="_blank" rel="noopener">Help &amp; resources</a>
         <a href="/agentr/logout">Sign out</a>

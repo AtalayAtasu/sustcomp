@@ -782,8 +782,29 @@ app.put('/api/agentr/draft', requireAgentRApi, async (req, res) => {
   } catch (e) { res.json({ ok: false }); }
 });
 
+// Demo accounts have an AI spending limit (default EUR 10; set DEMO_LIMIT_EUR and USD_PER_EUR on Render to change).
+// Costs are logged in USD at list prices, so the limit is converted at a fixed rate.
+const DEMO_LIMIT_EUR = parseFloat(process.env.DEMO_LIMIT_EUR || '10');
+const USD_PER_EUR = parseFloat(process.env.USD_PER_EUR || '1.08');
+async function demoSpendEur(userId) {
+  const r = await pool.query('SELECT COALESCE(SUM(cost_usd),0) AS usd FROM agent_usage WHERE user_id=$1', [userId]);
+  return Number(r.rows[0].usd) / USD_PER_EUR;
+}
+async function demoLimitReached(u, res) {
+  if (!u.isDemo) return false;
+  const spent = await demoSpendEur(u.id);
+  if (spent < DEMO_LIMIT_EUR) return false;
+  res.status(402).json({ error: `This demo has used its AI budget of €${DEMO_LIMIT_EUR.toFixed(0)}. Please contact Acpit Consulting to continue.`, demo: { spentEur: spent, limitEur: DEMO_LIMIT_EUR } });
+  return true;
+}
+
 app.get('/api/agentr/budget', requireAgentRApi, async (req, res) => {
-  try { res.json({ used: await chatsUsed(req.session.user.id, 'drafts_agentr', 'agentr'), budget: CHAT_BUDGET }); }
+  const u = req.session.user;
+  try {
+    const out = { used: await chatsUsed(u.id, 'drafts_agentr', 'agentr'), budget: CHAT_BUDGET };
+    if (u.isDemo) out.demo = { spentEur: await demoSpendEur(u.id), limitEur: DEMO_LIMIT_EUR };
+    res.json(out);
+  }
   catch (e) { res.json({ used: 0, budget: CHAT_BUDGET }); }
 });
 
@@ -791,7 +812,8 @@ app.post('/api/agentr/run', requireAgentRApi, async (req, res) => {
   const u = req.session.user;
   const { task, input, pdf } = req.body || {};
   if (!agentsR.TASKS[task]) return res.status(400).json({ error: 'Unknown task' });
-  if (!u.apiKey) return res.status(400).json({ error: 'No API key is set for your cohort. Please ask your instructor.' });
+  if (!u.apiKey) return res.status(400).json({ error: 'No AI key is set for this account. Please contact your AgentR administrator.' });
+  if (await demoLimitReached(u, res)) return;
   try {
     const { data, usage } = await agentsR.runAgent({ apiKey: u.apiKey, task, input: input || {}, pdfBase64: task === 'profiler' ? pdf : undefined });
     await logUsage(u, task, 'run', usage, true, 'agentr');
@@ -825,7 +847,8 @@ app.post('/api/agentr/chat', requireAgentRApi, async (req, res) => {
   const { agent, question, history, context, witness } = req.body || {};
   if (!agentsR.PANEL[agent]) return res.status(400).json({ error: 'Unknown agent' });
   if (!question || !String(question).trim()) return res.status(400).json({ error: 'Empty question' });
-  if (!u.apiKey) return res.status(400).json({ error: 'No API key is set for your cohort. Please ask your instructor.' });
+  if (!u.apiKey) return res.status(400).json({ error: 'No AI key is set for this account. Please contact your AgentR administrator.' });
+  if (await demoLimitReached(u, res)) return;
   try {
     const used = await chatsUsed(u.id, 'drafts_agentr', 'agentr');
     if (!witness && used >= CHAT_BUDGET) {
@@ -1510,7 +1533,8 @@ function adminHTML(cohorts, users, submissions, msg) {
           <label style="font-size:0.68rem;display:flex;gap:3px;align-items:center"><input type="checkbox" name="is_demo" value="1"${u.is_demo ? ' checked' : ''}>demo</label>
           <button type="submit" style="background:none;border:none;color:#0070CC;cursor:pointer;font-size:0.68rem;text-decoration:underline;padding:0;font-family:inherit">save</button>
         </form>
-        ${u.is_demo ? `<div style="font-size:0.66rem;margin-top:2px;color:${u.terms_at ? '#2E7D32' : '#B45309'}">${u.terms_at ? 'Terms accepted ' + fmtDt(u.terms_at) : 'Terms not yet accepted'}</div>` : ''}` : ''}</td>
+        ${u.is_demo ? `<div style="font-size:0.66rem;margin-top:2px;color:${u.terms_at ? '#2E7D32' : '#B45309'}">${u.terms_at ? 'Terms accepted ' + fmtDt(u.terms_at) : 'Terms not yet accepted'}</div>
+        <div style="font-size:0.66rem;color:${Number(u.ai_cost) / USD_PER_EUR >= DEMO_LIMIT_EUR ? '#B42318' : '#555'}">AI spend €${(Number(u.ai_cost || 0) / USD_PER_EUR).toFixed(2)} of €${DEMO_LIMIT_EUR.toFixed(0)} demo limit</div>` : ''}` : ''}</td>
       <td>${u.cohort_name || '<span style="color:#ccc">—</span>'}</td>
       <td style="white-space:nowrap">${u.password_plain
           ? `<code style="font-size:0.75rem;background:#F3F6FA;padding:1px 5px;border-radius:4px">${htmlEsc(u.password_plain)}</code>`

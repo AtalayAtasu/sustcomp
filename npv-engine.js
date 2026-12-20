@@ -38,12 +38,18 @@ function computeModel(m) {
     hi: npvPlus + (annualOf(d, m, num(d.high)) - annualOf(d, m)) * A,
   })).sort((a, b) => Math.abs(b.hi - b.lo) - Math.abs(a.hi - a.lo));
   const avoidedPV = inc.filter(isAvoided).reduce((a, d) => a + pv(d), 0);
-  const stressPV = num(m.climateStress && m.climateStress.annual) * A;
+  // Climate stress: the hazard strikes hard. Compare the extra loss with and without the plan;
+  // the difference is the value of resilience (positive if the plan mitigates the hazard).
+  const cs = m.climateStress || null;
+  const hasStress = !!cs && cs.withPlan !== undefined && cs.withoutPlan !== undefined;
+  const stressPV = hasStress ? (num(cs.withPlan) - num(cs.withoutPlan)) * A : 0;
+  const stressWithPV = hasStress ? num(cs.withPlan) * A : 0, stressWithoutPV = hasStress ? num(cs.withoutPlan) * A : 0;
   const pvById = {}, annualById = {}, unitById = {};
   for (const d of drivers) { pvById[d.id] = pv(d); annualById[d.id] = annualOf(d, m); unitById[d.id] = unitValue(d, m); }
   return {
     A, capex, conventional, plusSum, npvPlus, inaction, avoidedPV, stressPV, npvStress: npvPlus + stressPV,
-    hasStress: !!m.climateStress, breakeven, keyDriverId: kd ? kd.id : null, sens, pvById, annualById, unitById,
+    resilienceValue: stressPV, stressWithPV, stressWithoutPV,
+    hasStress, legacyStress: !!cs && !hasStress, breakeven, keyDriverId: kd ? kd.id : null, sens, pvById, annualById, unitById,
   };
 }
 
