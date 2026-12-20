@@ -349,7 +349,7 @@ function deckInput(cf){
 function buildDeck(cf){
   const m=cf.model;const r=computeModel(m);const cur=m?.currency||cf.profile?.currency||'EUR';
   const kept=keptCards(cf);const opt=(cf.ideation?.options||[]).find(o=>o.id===cf.chosenOption);
-  const team=cf.brief.team||cf.brief.org||'Our team';const org=cf.brief.disguised?'':(cf.profile?.name||cf.brief.org||'');
+  const team=cf.brief.team||cf.brief.org||'Our organisation';const org=cf.brief.disguised?'':(cf.profile?.name||cf.brief.org||'');
   const date=new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
   const D=cf.deckCopy||{};const pick=(k,f)=>D[k]&&D[k][f];
   const S=[];const slide=(cls,html)=>S.push(`<section class="slide ${cls}"><div class="frame">${html}</div></section>`);
@@ -750,7 +750,7 @@ function ChatDrawer({agent,cf,set,onClose,budget,setBudget,context}){
   const left=budget.budget-budget.used;
   const send=async(text)=>{
     const question=(text||'').trim();if(!question||busy)return;
-    if(left<=0){setErr(`Your team has used all ${budget.budget} questions for this session.`);return;}
+    if(left<=0){setErr(`You have used all ${budget.budget} questions for this session.`);return;}
     setBusy(true);setErr('');setQ('');
     set(s=>({...s,chats:{...s.chats,[agent]:[...(s.chats[agent]||[]),{role:'user',content:question}]}}));
     try{
@@ -780,14 +780,14 @@ function ChatDrawer({agent,cf,set,onClose,budget,setBudget,context}){
       <div className="drawer-body">
         {!hist.length&&<p className="small muted">Ask the {a.name} anything about its work on your case. Answers are short and stay out of the analysis unless you pin them.</p>}
         {hist.map((m,i)=><div key={i} className={`bubble ${m.role==='user'?'me':'ai'}`}>
-          <div className="who">{m.role==='user'?'Your team':a.name}</div><div>{m.content}</div>
+          <div className="who">{m.role==='user'?'You':a.name}</div><div>{m.content}</div>
           {m.role==='assistant'&&<div className="row" style={{marginTop:'.3rem'}}><button className="link" onClick={()=>pin(m.content)}>📌 Pin to case file</button><SpeakButton text={m.content} agentId={agent}/></div>}
         </div>)}
         {busy&&<Loading id={agent} what="thinking"/>}
         <div ref={endRef}/>
       </div>
       <div className="drawer-ft">
-        <div className="small muted" style={{marginBottom:'.35rem'}}>{left} of {budget.budget} team questions left this session</div>
+        <div className="small muted" style={{marginBottom:'.35rem'}}>{left} of {budget.budget} questions left this session</div>
         <div className="row" style={{flexWrap:'nowrap'}}>
           {VOICE_OK&&<button className={`talk ${mic!=='off'?'on':''}`} onClick={toggleMic} disabled={mic==='stopping'||busy||left<=0}><MicIcon/>{mic==='stopping'?'Sending…':mic!=='off'?'Stop & send':'Talk'}</button>}
           <input type="text" value={mic!=='off'?(q+' '+interim).trim():q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')send(q);}} placeholder={mic==='starting'?'Starting microphone…':mic==='on'?'Listening…':'Ask a question and press Enter'} disabled={mic!=='off'||busy||left<=0}/>
@@ -816,14 +816,14 @@ function Act0({cf,set,busy,run,errors}){
   const upd=(k,v)=>set(s=>({...s,profile:{...s.profile,[k]:v}}));
   const updFact=(id,v)=>set(s=>({...s,profile:{...s.profile,facts:s.profile.facts.map(f=>f.id===id?{...f,value:v,status:'team-confirmed'}:f)}}));
   return<div>
-    <Zero>Tell us about your organisation and the Profile Agent will research it. Only the starred fields are needed; the panel does the digging and your team makes the calls.</Zero>
+    <Zero>Tell us about your organisation and the Profile Agent will research it. Only the starred fields are needed; the panel does the digging and you make the calls.</Zero>
     <ActHead n={0} title="Who are you, and what is your sustainability and resilience challenge for your business?"/>
     <div className="card">
       <div className="g2">
         <div className="fld"><label htmlFor="org">Organisation *</label><input id="org" type="text" value={b.org} onChange={e=>ub('org',e.target.value)} placeholder={b.disguised?'e.g. a mid-sized European apparel brand, €1bn revenue':'Name or website'}/></div>
         <div className="fld"><label htmlFor="scope">Scope *</label><input id="scope" type="text" value={b.scope} onChange={e=>ub('scope',e.target.value)} placeholder="Whole company, business unit, product line or region"/></div>
-        <div className="fld"><label htmlFor="team">Team name</label><input id="team" type="text" value={b.team} onChange={e=>ub('team',e.target.value)} placeholder="e.g. Team Lighthouse"/></div>
-        <div className="fld"><label htmlFor="members">Team members</label><input id="members" type="text" value={b.members} onChange={e=>ub('members',e.target.value)} placeholder="Names"/></div>
+        <div className="fld"><label htmlFor="team">Case name</label><input id="team" type="text" value={b.team} onChange={e=>ub('team',e.target.value)} placeholder="e.g. Drought-ready supply"/></div>
+        <div className="fld"><label htmlFor="members">People involved</label><input id="members" type="text" value={b.members} onChange={e=>ub('members',e.target.value)} placeholder="Names and roles (optional)"/></div>
       </div>
       <div className="row" style={{justifyContent:'space-between',marginBottom:'.7rem'}}>
         <div className="seg" role="radiogroup" aria-label="Starting point">
@@ -1078,7 +1078,7 @@ function Act3({cf,set,busy,run,errors,openChat,ijs,stale}){
             <div className="small muted">Would satisfy the CFO: {o.evidence}</div>
             {!st&&<div className="row" style={{marginTop:'.35rem'}}>
               {o.suggestion&&o.suggestion.type!=='note'&&o.suggestion.driverId&&<button className="btn btn-p btn-sm" onClick={()=>applySuggestion(o)}>{o.suggestion.label||'Apply'}</button>}
-              <button className="btn btn-s btn-sm" onClick={()=>set(s=>({...s,cfoStatus:{...s.cfoStatus,[o.id]:'accepted'},pins:[...s.pins,{agent:'cfo',text:'Team accepted the CFO point: '+o.text}]}))}>Accept the point</button>
+              <button className="btn btn-s btn-sm" onClick={()=>set(s=>({...s,cfoStatus:{...s.cfoStatus,[o.id]:'accepted'},pins:[...s.pins,{agent:'cfo',text:'We accepted the CFO point: '+o.text}]}))}>Accept the point</button>
               <button className="link" onClick={()=>openChat('cfo')}>Discuss</button>
             </div>}
           </div>;})}</div>
@@ -1139,7 +1139,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
   };
   const v=ceo.verdict;const vc=v?.decision==='approve'?'#15803D':v?.decision==='pilot'?'#B26B00':'#DC2626';
   const deckUrl=()=>URL.createObjectURL(new Blob([buildDeck(cf)],{type:'text/html'}));
-  const downloadDeck=()=>{const url=deckUrl();const a=document.createElement('a');a.href=url;a.download=`agentr-${(cf.brief.team||cf.brief.org||'team').replace(/[^a-z0-9]+/gi,'-').toLowerCase()}.html`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);};
+  const downloadDeck=()=>{const url=deckUrl();const a=document.createElement('a');a.href=url;a.download=`agentr-${(cf.brief.team||cf.brief.org||'case').replace(/[^a-z0-9]+/gi,'-').toLowerCase()}.html`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);};
   const openDeck=()=>{const url=deckUrl();const w=window.open(url,'_blank');if(!w)downloadDeck();setTimeout(()=>URL.revokeObjectURL(url),120000);};
   return<div>
     <Zero>{!ceo.dialogue.length?'The CEO and CFO Agents are ready. Give your pitch in a few sentences, typed or spoken. The CEO Agent asks up to three questions and may call a stakeholder agent as a witness.':!v?'Answer the CEO Agent’s questions, then ask for the verdict.':'You have the verdict. Prepare the board pack and submit; the real closing happens in class.'}</Zero>
@@ -1175,7 +1175,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
       </>}
       {ceo.dialogue.length>0&&<div>
         <div className="bubble me"><div className="who">Your pitch</div>{ceo.pitch}</div>
-        {ceo.dialogue.map((d,i)=>d.who==='team'?<div key={i} className="bubble me"><div className="who">Your team</div>{d.text}</div>
+        {ceo.dialogue.map((d,i)=>d.who==='team'?<div key={i} className="bubble me"><div className="who">You</div>{d.text}</div>
           :d.who==='witness'?<div key={i} className="bubble wit"><div className="who">Witness · {AGENTS[d.agent]?.name}</div><div className="small muted" style={{marginBottom:2}}>The CEO Agent asks: {d.question}</div>{d.text}</div>
           :<div key={i} className="bubble ai"><div className="who">CEO Agent</div>{d.text} <SpeakButton text={d.text} agentId="ceo"/></div>)}
         {busy.ceo_question&&<Loading id="ceo" what="thinking"/>}
@@ -1192,7 +1192,7 @@ function Act4({cf,set,busy,run,errors,setBusyKey,setErr,stale}){
         <p className="small"><b>First milestone:</b> {v.milestone}</p>
         {v.kpis&&<p className="small"><b>KPIs to change:</b> {v.kpis}</p>}
         {v.resilience&&<p className="small"><b>Resilience:</b> {v.resilience}</p>}
-        <p className="small"><b>For the class to debate:</b> {v.debateQuestion}</p>
+        <p className="small"><b>Open question for the board:</b> {v.debateQuestion}</p>
       </div>}
     </div>
     {v&&<div className="card">

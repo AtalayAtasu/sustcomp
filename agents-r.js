@@ -11,10 +11,11 @@ function swap(text, old, add, where = 'after') {
 
 const SHARED = swap(
   swap(base.SHARED, 'inside the Sustainability Strategy Compass, an executive-education tool.',
-    'inside AgentR, the sustainability and resilience edition of the Strategy Compass, an executive-education tool.', 'replace'),
+    'inside AgentR, the sustainability and resilience edition of the Strategy Compass, a professional strategy tool used by organisations.', 'replace'),
   '- If the case file says disguised mode is on,',
   `- Resilience in AgentR means climate resilience: physical climate hazards (heat, flood, drought, storm, water stress) to the firm's sites, suppliers, logistics and customers, and how well a strategy holds up against them. Keep it practical, with little theory. Transition risks such as carbon prices and new rules stay with the Regulator and Investor Agents.
 - A strategy is first proven in one proof-of-concept segment: a specific combination of product, customer type and geography.
+- Who you work with: managers of a real organisation, sometimes a single executive. These instructions call them "the team"; in everything you write to them, say "you" or "your organisation", never "team", "students", "class" or "instructor".
 `, 'before');
 
 const PANEL = {
@@ -60,13 +61,14 @@ TASKS.cfo = { ...T.cfo, prompt: swap(T.cfo.prompt, 'The model is deliberately si
 // Act 4: resilience and proof of concept reach the boardroom.
 TASKS.ceo_question = { ...T.ceo_question, prompt: swap(T.ceo_question.prompt, 'If one number rests on',
   `At least one of your questions must probe the proof-of-concept segment or the strategy's resilience to climate shocks (see "results.npvPlusClimateStress"). `, 'before') };
-TASKS.ceo_verdict = { ...T.ceo_verdict, prompt: swap(T.ceo_verdict.prompt, '"debateQuestion":',
-  '"resilience": "one sentence on whether the strategy is resilient to the climate stress case", "debateQuestion":', 'before') };
+TASKS.ceo_verdict = { ...T.ceo_verdict, prompt: swap(swap(T.ceo_verdict.prompt, '"debateQuestion":',
+  '"resilience": "one sentence on whether the strategy is resilient to the climate stress case", "debateQuestion":', 'before'),
+  'an input to the class discussion,', 'an input to the organisation\'s own decision,', 'replace') };
 TASKS.pitchplan = { ...T.pitchplan, prompt: swap(T.pitchplan.prompt, 'risks and how they are handled,',
   'risks and how they are handled, including climate resilience and the NPV+ under climate stress,', 'replace') };
 TASKS.boardpack = { ...T.boardpack, prompt: swap(T.boardpack.prompt, '(6) risks, the CFO',
   '(5b) proof of concept and climate resilience: the proof-of-concept segment and route to market, the main physical climate hazards, adaptation measures, and NPV+ under climate stress ("npvPlusClimateStress"); (6) risks, the CFO', 'replace') };
-TASKS.deck = { ...T.deck, prompt: swap(swap(T.deck.prompt, '"cfo" (the CFO\'s view),',
+TASKS.deck = { ...T.deck, prompt: swap(swap(swap(T.deck.prompt, '"debate" (the class question,', '"debate" (the open question for the board to discuss,', 'replace'), '"cfo" (the CFO\'s view),',
   '"resilience" (proof of concept and climate resilience: the segment, the main hazard and the response, and NPV+ under climate stress), "cfo" (the CFO\'s view),', 'replace'),
   '"cfo": {"headline"', '"resilience": {"headline": "...", "bullets": ["..."]}, "cfo": {"headline"', 'replace') };
 TASKS.interject = { ...T.interject, prompt: swap(T.interject.prompt, '"agent": "soc|eco|reg|inv|wtp|cost|mkt"',
