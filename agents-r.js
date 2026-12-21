@@ -1,4 +1,4 @@
-// AgentR: the resilience edition of the Strategy Compass.
+// AgentR: the resilience edition of the Sustainability and Resilience Compass.
 // Same engine and agents as AgentZero (agents.js), with a prompt set that adds climate
 // resilience and a proof-of-concept segment. AgentZero's prompts are not changed by this file.
 const base = require('./agents');
@@ -10,8 +10,8 @@ function swap(text, old, add, where = 'after') {
 }
 
 const SHARED = swap(
-  swap(base.SHARED, 'inside the Sustainability Strategy Compass, an executive-education tool.',
-    'inside AgentR, the sustainability and resilience edition of the Strategy Compass, a professional strategy tool used by organisations.', 'replace'),
+  swap(base.SHARED, 'inside the Sustainability and Resilience Compass, an executive-education tool.',
+    'inside AgentR, the Sustainability and Resilience Compass, a professional strategy tool used by organisations.', 'replace'),
   '- If the case file says disguised mode is on,',
   `- Resilience in AgentR means climate resilience: physical climate hazards (heat, flood, drought, storm, water stress) to the firm's sites, suppliers, logistics and customers, and how well a strategy holds up against them. Keep it practical, with little theory. Transition risks such as carbon prices and new rules stay with the Regulator and Investor Agents.
 - A strategy is first proven in one proof-of-concept segment: a specific combination of product, customer type and geography.

@@ -1,7 +1,7 @@
 {
   "name": "ibsp",
   "version": "2.0.0",
-  "description": "Sustainability Strategy Compass",
+  "description": "Sustainability and Resilience Compass",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

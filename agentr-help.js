@@ -13,7 +13,7 @@ a{color:inherit}
 h1,h2,h3,h4{font-family:'Space Grotesk',Inter,sans-serif;line-height:1.1;letter-spacing:-.01em}
 .top{display:flex;align-items:center;gap:10px;padding:14px max(5vw,16px);background:var(--ink);color:#eaf6f5;position:sticky;top:0;z-index:30}
 .brand{display:flex;align-items:center;gap:9px;font:700 14px 'Space Grotesk',sans-serif;letter-spacing:.02em;text-decoration:none}
-.brand b{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--or);color:#fff;font-size:16px}
+.brand b{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--or);color:#fff;font-size:16px}
 .top nav{margin-left:auto;display:flex;align-items:center;gap:18px;font-size:14px}
 .top nav a{text-decoration:none;color:#bfe0dd}.top nav a:hover{color:#fff}
 .top nav a.go{background:var(--or);color:#fff;padding:8px 14px;border-radius:8px;font-weight:600}
@@ -102,14 +102,15 @@ figcaption{font-size:13.5px;color:var(--muted);padding:10px 14px;border-top:1px 
 .faq summary{cursor:pointer;font-weight:600;font-size:16px}
 .faq details p{margin-top:8px}
 @media print{.top,.toc,footer,.noprint{display:none!important}.doc{display:block;padding:0}.art{max-width:none}.art section{break-inside:avoid-page}figure{break-inside:avoid}}
+@media(max-width:700px){.top{flex-wrap:wrap}.top .brand{width:100%}.top nav{margin-left:0;width:100%;flex-wrap:wrap;align-items:center;white-space:nowrap}}
 </style>`;
 
 const head = (title) => `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${title}</title>${STYLE}</head><body>`;
 
-const topbar = (active) => `<header class="top"><a class="brand" href="/agentr/welcome?stay=1"><b>R</b>STRATEGY COMPASS · AgentR</a>
+const topbar = (active) => `<header class="top"><a class="brand" href="/agentr/welcome?stay=1"><b>R</b>SUSTAINABILITY AND RESILIENCE COMPASS · AgentR</a>
 <nav><a href="/agentr/welcome?stay=1"${active === 'welcome' ? ' style="color:#fff"' : ''}>Introduction</a><a href="/agentr/guide"${active === 'guide' ? ' style="color:#fff"' : ''}>User guide</a><a href="/agentr/logout">Sign out</a><a class="go" href="/agentr/app">Go to workspace →</a></nav></header>`;
 
-const FOOT = `<footer>© 2026 AcpitConsulting · Sustainability Strategy Compass · AgentR. Proprietary and confidential.</footer>`;
+const FOOT = `<footer>© 2026 AcpitConsulting · Sustainability and Resilience Compass · AgentR. Proprietary and confidential.</footer>`;
 
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 

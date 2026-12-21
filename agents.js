@@ -1,4 +1,4 @@
-// Agent panel for AgentZero, the agentic Sustainability Strategy Compass.
+// Agent panel for AgentZero, the agentic Sustainability and Resilience Compass.
 // Prompts live server-side so they are not shipped to participants' browsers.
 const AnthropicModule = require('@anthropic-ai/sdk');
 const Anthropic = AnthropicModule.default || AnthropicModule;
@@ -27,7 +27,7 @@ const PANEL = {
   presenter:  { name: 'Presentation Agent', role: 'Board slides' },
 };
 
-const SHARED = `You are one member of an AI advisory panel inside the Sustainability Strategy Compass, an executive-education tool. A team of managers is building a CFO-ready case for one sustainability initiative in their own organisation using the NPV+ method: identify stakeholder pressures (Nature & Resources, Customers/Consumers/NGOs, Regulators, Financial Institutions & Investors), link them to financial-statement lines, quantify only what evidence supports, and calculate NPV+.
+const SHARED = `You are one member of an AI advisory panel inside the Sustainability and Resilience Compass, an executive-education tool. A team of managers is building a CFO-ready case for one sustainability initiative in their own organisation using the NPV+ method: identify stakeholder pressures (Nature & Resources, Customers/Consumers/NGOs, Regulators, Financial Institutions & Investors), link them to financial-statement lines, quantify only what evidence supports, and calculate NPV+.
 
 You receive the team's CASE FILE as JSON. Rules:
 - Evidence: every factual claim has a source (URL with year, document, or "team-provided"). If you cannot source it, label it ASSUMPTION.

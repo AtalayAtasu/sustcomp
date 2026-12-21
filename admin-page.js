@@ -153,7 +153,7 @@ function renderAdmin({ cohorts, users, submissions, msg, monthSpendUsd, PRODUCTS
   const kpi = (label, value, sub, tab) => `<button class="kpi" type="button" ${tab ? `data-tab="${tab}"` : ''}><span>${label}</span><b>${value}</b><em>${sub || ''}</em></button>`;
 
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Admin · Strategy Compass</title>
+<title>Admin · Sustainability and Resilience Compass</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;min-width:0}
@@ -230,7 +230,7 @@ tr.row{cursor:pointer}tr.row:hover,tr.srow:hover{background:#f7fbfb}
 .view[hidden],.drawer[hidden],.scrim[hidden]{display:none}
 </style></head><body>
 <div class="top">
-  <div class="brand"><i>R</i>Strategy Compass · Admin</div>
+  <div class="brand"><i>R</i>Sustainability and Resilience Compass · Admin</div>
   <nav class="tabs" role="tablist">
     <button data-tab="overview">Overview</button>
     <button data-tab="accounts">Accounts<small>${users.length}</small></button>

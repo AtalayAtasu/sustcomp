@@ -1307,7 +1307,7 @@ function App(){
 
   return<div className="shell">
     <aside className="side">
-      <div className="brand"><span className="mark">0</span><div><b>AgentZero</b><small>Sustainability Strategy Compass</small></div></div>
+      <div className="brand"><span className="mark">0</span><div><b>AgentZero</b><small>Sustainability and Resilience Compass</small></div></div>
       <div className="side-lbl">Acts</div>
       <nav className="acts-list" aria-label="Acts">{ACTS.map(([t,q],i)=><button key={i} className={`actrow ${cf.act===i?'on':''} ${i<cf.maxAct?'done':''}`} disabled={i>cf.maxAct} onClick={()=>go(i)} aria-current={cf.act===i?'step':undefined}>
         <span className="actnum">{i<cf.maxAct?'✓':i}</span><span><span className="at">{t}</span>{staleInAct(i)&&<span className="stale-dot" title="Something in this act needs refreshing"/>}<br/><span className="aq">{q}</span></span></button>)}</nav>

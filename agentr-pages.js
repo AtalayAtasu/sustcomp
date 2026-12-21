@@ -1,5 +1,5 @@
 // Public pages for AgentR: landing, route ("table of contents") and sign-in.
-// AgentR is the resilience edition of the Strategy Compass; AgentZero has its own pages in server.js.
+// AgentR is the resilience edition of the Sustainability and Resilience Compass; AgentZero has its own pages in server.js.
 
 const FRAMEWORK_LINE = 'A structured framework built on decades of partnerships with industry and exchanges with thousands of executives, now run by a panel of AI agents.';
 
@@ -22,14 +22,18 @@ a{color:inherit}
 h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;line-height:1.06}
 .top{display:flex;align-items:center;gap:10px;padding:16px max(5vw,16px);background:#0a2c30;color:#eaf6f5}
 .brand{display:flex;align-items:center;gap:9px;font:700 14px 'Space Grotesk',sans-serif;letter-spacing:.02em;text-decoration:none}
-.brand b{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:#ff6a3d;color:#fff;font-size:16px}
-.top nav{margin-left:auto;display:flex;gap:16px;font-size:14px}
+.brand b{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:#ff6a3d;color:#fff;font-size:16px}
+.top nav{white-space:nowrap;margin-left:auto;display:flex;gap:16px;font-size:14px}
 .top nav a{text-decoration:none;color:#bfe0dd}.top nav a:hover{color:#fff}
 .hero{position:relative;overflow:hidden;padding:clamp(40px,7vw,96px) max(5vw,16px) clamp(48px,7vw,90px);
   background:radial-gradient(120% 90% at 100% 0%,#14575c 0%,#0d3b40 55%,#0a2c30 100%);color:#f2fbfa}
-.hero .compass{position:absolute;right:max(3vw,16px);top:50%;transform:translateY(-50%);width:min(40vw,500px);height:auto;pointer-events:none}
+.hero .compass{position:absolute;right:max(3vw,16px);top:44%;transform:translateY(-50%);width:min(38vw,490px);height:auto;pointer-events:none}
 @media(max-width:900px){.hero .compass{position:static;transform:none;display:block;width:min(86vw,420px);margin:0 auto 28px}}
 .hero .in{z-index:1}
+.needle{transform-box:view-box;transform-origin:280px 280px;transform:rotate(36deg);animation:settle 4.2s cubic-bezier(.35,0,.25,1) both,waver 7s 4.2s ease-in-out infinite}
+@keyframes settle{0%{transform:rotate(-150deg)}30%{transform:rotate(82deg)}50%{transform:rotate(12deg)}67%{transform:rotate(48deg)}82%{transform:rotate(31deg)}92%{transform:rotate(38deg)}100%{transform:rotate(36deg)}}
+@keyframes waver{0%,100%{transform:rotate(36deg)}30%{transform:rotate(38deg)}70%{transform:rotate(34.5deg)}}
+@media(prefers-reduced-motion:reduce){.needle{animation:none}}
 .book{background:#f4f8f8;border-top:1px solid #e3eaea}
 .bin{max-width:1180px;margin:0 auto;padding:clamp(28px,4vw,44px) max(5vw,16px);display:grid;grid-template-columns:140px minmax(0,1fr);gap:clamp(24px,4vw,48px);align-items:center}
 @media(max-width:640px){.bin{grid-template-columns:minmax(0,1fr)}.bin .cover{max-width:180px}}
@@ -71,18 +75,21 @@ h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;line-height:1.06}
 .route .cta .btn.s{border-color:#0d3b40;color:#0d3b40}
 .route .cta .btn.s:hover{background:#f2f6f6}
 footer{padding:22px max(5vw,16px);font-size:13px;color:#6b7b7e;border-top:1px solid #e3eaea}
+@media(max-width:700px){.top{flex-wrap:wrap}.top .brand{width:100%}.top nav{margin-left:0;width:100%;flex-wrap:wrap;align-items:center;white-space:nowrap}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>`;
 
-const TOPBAR = (signedIn) => `<header class="top"><a class="brand" href="/agentr"><b>R</b>STRATEGY COMPASS · AgentR</a>
+const TOPBAR = (signedIn) => `<header class="top"><a class="brand" href="/agentr"><b>R</b>SUSTAINABILITY AND RESILIENCE COMPASS · AgentR</a>
 <nav><a href="/agentr/route">The route</a>${signedIn ? '<a href="/agentr/welcome?stay=1">Resources</a><a href="/agentr/app">Continue</a><a href="/agentr/logout">Sign out</a>' : '<a href="/agentr/login">Sign in</a>'}</nav></header>`;
 
-// The Compass: the framework as three rings (echoing the book cover).
-// Outer ring: stakeholder pressures. Middle ring: paths to value. Centre: NPV+, stress-tested for climate.
+// The Compass, drawn as a pocket compass: a brass bezel with degree marks, the framework as the dial
+// (stakeholder pressures, then costs, value and markets), and a needle that swings and settles on load.
+// The needle rests at 36 degrees so that neither end covers a label.
 function compassSVG() {
   const cx = 280, cy = 280, rad = (d) => (d - 90) * Math.PI / 180;
   const pt = (r, d) => [cx + r * Math.cos(rad(d)), cy + r * Math.sin(rad(d))].map((v) => v.toFixed(1)).join(' ');
   const seg = (r1, r2, a0, a1, fill) => `<path d="M${pt(r2, a0)} A${r2} ${r2} 0 0 1 ${pt(r2, a1)} L${pt(r1, a1)} A${r1} ${r1} 0 0 0 ${pt(r1, a0)}Z" fill="${fill}"/>`;
+  const ring = (r, w, stroke, extra = '') => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${stroke}" stroke-width="${w}" ${extra}/>`;
   let defs = '', body = '', n = 0;
   const label = (r, a0, a1, text, size, color) => {
     const mid = (a0 + a1) / 2, id = 'cp' + (n++);
@@ -92,18 +99,39 @@ function compassSVG() {
       : `<path id="${id}" d="M${pt(r, a0)} A${r} ${r} 0 0 1 ${pt(r, a1)}"/>`;
     body += `<text font-family="Inter,sans-serif" font-size="${size}" font-weight="600" fill="${color}" letter-spacing=".04em"${bottom ? ' dy="5"' : ''}><textPath href="#${id}" startOffset="50%" text-anchor="middle">${text}</textPath></text>`;
   };
-  const middle = [['COSTS', -60, 60], ['VALUE', 60, 180], ['MARKETS', 180, 300]];
-  body += `<circle cx="${cx}" cy="${cy}" r="230" fill="none" stroke="#1b6a71" stroke-width="64"/>`;
-  label(225, -70, 70, 'STAKEHOLDER PRESSURES', 15, '#e6f5f3');
-  label(225, 110, 250, 'STAKEHOLDER PRESSURES', 15, '#e6f5f3');
-  middle.forEach(([t, a0, a1]) => { body += seg(126, 190, a0 + 1.4, a1 - 1.4, '#f3a35f'); label(153, a0, a1, t, 15, '#3a1c0b'); });
-  body += `<circle cx="${cx}" cy="${cy}" r="118" fill="#ff6a3d"/><circle cx="${cx}" cy="${cy}" r="118" fill="url(#glow)"/>`;
-  body += ['Rethinking', 'the value', 'proposition'].map((w, i) => `<text x="${cx}" y="${cy - 30 + i * 30}" text-anchor="middle" font-family="'Space Grotesk',sans-serif" font-size="27" font-weight="700" fill="#fff">${w}</text>`).join('');
-  body += `<text x="${cx}" y="${cy + 52}" text-anchor="middle" font-family="Inter,sans-serif" font-size="12.5" font-weight="600" fill="#fff4ec">for climate change</text>`;
-  body += `<text x="${cx}" y="${cy + 68}" text-anchor="middle" font-family="Inter,sans-serif" font-size="12.5" font-weight="600" fill="#fff4ec">and resilience</text>`;
-  body += `<circle cx="${cx}" cy="${cy}" r="272" fill="none" stroke="#6fb3ad" stroke-opacity=".35" stroke-dasharray="2 7"/>`;
-  return `<svg class="compass" viewBox="0 0 560 560" role="img" aria-label="Stakeholder pressures, then costs, value and markets, around rethinking the value proposition for climate change and resilience">
-<defs><radialGradient id="glow" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>${defs}</defs>${body}</svg>`;
+  // Crown and bow
+  body += `<circle cx="${cx}" cy="-24" r="25" fill="none" stroke="url(#brass)" stroke-width="8"/>`;
+  body += `<rect x="${cx - 17}" y="-4" width="34" height="18" rx="5" fill="url(#brass)"/>`;
+  // Bezel with degree marks and cardinal points
+  body += `<circle cx="${cx}" cy="${cy}" r="276" fill="url(#brass)"/><circle cx="${cx}" cy="${cy}" r="267" fill="#08262a"/>`;
+  for (let d = 0; d < 360; d += 5) {
+    if (d % 90 === 0) continue;
+    const major = d % 30 === 0;
+    body += `<path d="M${pt(263, d)} L${pt(major ? 249 : 256, d)}" stroke="${major ? '#f6c98f' : '#7fb8b3'}" stroke-width="${major ? 2.4 : 1.2}"/>`;
+  }
+  [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([t, d]) => {
+    const [x, y] = pt(255, d).split(' ');
+    body += `<text x="${x}" y="${(+y + 6).toFixed(1)}" text-anchor="middle" font-family="'Space Grotesk',sans-serif" font-size="17" font-weight="700" fill="${t === 'N' ? '#ff8a5f' : '#f2fbfa'}">${t}</text>`;
+  });
+  // Dial: the framework
+  body += ring(214, 58, '#1b6a71');
+  label(209, -70, 70, 'STAKEHOLDER PRESSURES', 15, '#e6f5f3');
+  label(209, 110, 250, 'STAKEHOLDER PRESSURES', 15, '#e6f5f3');
+  [['COSTS', -60, 60], ['VALUE', 60, 180], ['MARKETS', 180, 300]].forEach(([t, a0, a1]) => {
+    body += seg(122, 181, a0 + 1.4, a1 - 1.4, '#f3a35f'); label(147, a0, a1, t, 15, '#3a1c0b');
+  });
+  // Needle: passes under the hub, so the words in the centre stay clear
+  body += `<g class="needle" transform="rotate(36 ${cx} ${cy})">
+<path d="M${cx} 40 L${cx + 24} ${cy} L${cx - 24} ${cy}Z" fill="#061c1f" fill-opacity=".3" transform="translate(4 4)"/><path d="M${cx} 520 L${cx + 24} ${cy} L${cx - 24} ${cy}Z" fill="#061c1f" fill-opacity=".3" transform="translate(4 4)"/>
+<path d="M${cx} 40 L${cx} ${cy} L${cx - 24} ${cy}Z" fill="#e5321b"/><path d="M${cx} 40 L${cx + 24} ${cy} L${cx} ${cy}Z" fill="#b41f0d"/>
+<path d="M${cx} 520 L${cx} ${cy} L${cx - 24} ${cy}Z" fill="#ffffff"/><path d="M${cx} 520 L${cx + 24} ${cy} L${cx} ${cy}Z" fill="#c9dcdb"/></g>`;
+  // Hub
+  body += `<circle cx="${cx}" cy="${cy}" r="114" fill="url(#brass)"/><circle cx="${cx}" cy="${cy}" r="109" fill="#e8552a"/><circle cx="${cx}" cy="${cy}" r="109" fill="url(#glow)"/>`;
+  body += ['Rethinking', 'the value', 'proposition'].map((w, i) => `<text x="${cx}" y="${cy - 30 + i * 29}" text-anchor="middle" font-family="'Space Grotesk',sans-serif" font-size="26" font-weight="700" fill="#fff">${w}</text>`).join('');
+  body += `<text x="${cx}" y="${cy + 51}" text-anchor="middle" font-family="Inter,sans-serif" font-size="12.5" font-weight="600" fill="#fff">for climate change</text>`;
+  body += `<text x="${cx}" y="${cy + 67}" text-anchor="middle" font-family="Inter,sans-serif" font-size="12.5" font-weight="600" fill="#fff">and resilience</text>`;
+  return `<svg class="compass" viewBox="0 -56 560 616" role="img" aria-label="A compass. Its dial shows stakeholder pressures, then costs, value and markets, around rethinking the value proposition for climate change and resilience">
+<defs><linearGradient id="brass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe0b0"/><stop offset=".45" stop-color="#d08a45"/><stop offset=".7" stop-color="#f6c98f"/><stop offset="1" stop-color="#9a5a24"/></linearGradient><radialGradient id="glow" cx="40%" cy="30%" r="70%"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>${defs}</defs>${body}</svg>`;
 }
 const COMPASS = compassSVG();
 
@@ -118,10 +146,10 @@ const BOOK = `<section class="book"><div class="bin">
 </div></section>`;
 const BOOK_MINI = `<a class="bookmini" href="${BOOK_URL}" target="_blank" rel="noopener"><img src="/agentr/book-cover.jpg" alt="" width="46" height="69"><span>Based on decades of research, set out in <b>The Ultimate Disruption</b> <em>Buy the book →</em></span></a>`;
 
-const FOOT = `<footer>© 2026 AcpitConsulting · Sustainability Strategy Compass · AgentR</footer></body></html>`;
+const FOOT = `<footer>© 2026 AcpitConsulting · Sustainability and Resilience Compass · AgentR</footer></body></html>`;
 
 function landing(signedIn) {
-  return `${HEAD('AgentR · Strategy Compass')}${TOPBAR(signedIn)}
+  return `${HEAD('AgentR · Sustainability and Resilience Compass')}${TOPBAR(signedIn)}
 <section class="hero">${COMPASS}<div class="in">
   <div class="kick">Sustainability and resilience strategy</div>
   <h1>Turn sustainability and resilience challenges into business opportunity</h1>

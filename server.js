@@ -280,7 +280,7 @@ async function signIn(req, res, product, page) {
         ? 'This is an AgentZero account. Please sign in at /agentzero/login.'
         : userProduct === 'agentr'
         ? 'This is an AgentR account. Please sign in at /agentr/login.'
-        : 'This is a Sustainability Strategy Compass account. Please sign in at /login.'));
+        : 'This is a Sustainability and Resilience Compass account. Please sign in at /login.'));
 
     await pool.query('UPDATE users SET last_login = NOW() WHERE id = $1', [user.id]);
 
@@ -1129,7 +1129,7 @@ tr:nth-child(even) td{background:#F3F8FC}
 </style></head><body>
 <div class="page">
   <div class="cover">
-    <div class="cover-eyebrow">Sustainability Strategy Compass · Executive Report</div>
+    <div class="cover-eyebrow">Sustainability and Resilience Compass · Executive Report</div>
     <div class="cover-title">${esc(d.challengeName) || 'Sustainability Strategy Opportunity'}</div>
     <div class="cover-subtitle">CFO-Ready Investment Memo</div>
     <div class="cover-rule"></div>
@@ -1143,7 +1143,7 @@ tr:nth-child(even) td{background:#F3F8FC}
   <div class="body-wrap">
     ${d.reportHtml || '<p style="color:#aaa;font-style:italic">CFO report was not generated before submission.</p>'}
     <div class="doc-footer">
-      <span class="doc-footer-brand">© AcpitConsulting · Sustainability Strategy Compass</span>
+      <span class="doc-footer-brand">© AcpitConsulting · Sustainability and Resilience Compass</span>
       <span>${date}</span>
     </div>
   </div>
@@ -1233,7 +1233,7 @@ tr:nth-child(even) td{background:#F8FAFC}
 <div class="page">
 
   <div class="cover">
-    <div class="cover-eyebrow">Sustainability Strategy Compass · Complete Submission</div>
+    <div class="cover-eyebrow">Sustainability and Resilience Compass · Complete Submission</div>
     <div class="cover-title">${esc(d.challengeName) || 'Sustainability Strategy'}</div>
     <div class="cover-subtitle">Full Analysis &amp; AI-Generated Reports</div>
     <div class="cover-rule"></div>
@@ -1311,7 +1311,7 @@ tr:nth-child(even) td{background:#F8FAFC}
   </div>` : ''}
 
   <div class="doc-footer">
-    <span class="doc-footer-brand">© AcpitConsulting · Sustainability Strategy Compass</span>
+    <span class="doc-footer-brand">© AcpitConsulting · Sustainability and Resilience Compass</span>
     <span>${date}</span>
   </div>
 </div>
@@ -1353,7 +1353,7 @@ async function sendEmail(d) {
 
   <!-- HEADER -->
   <div style="background:#002A5C;padding:24px 32px 20px">
-    <div style="font-size:8pt;font-weight:600;letter-spacing:0.15em;text-transform:uppercase;color:rgba(255,255,255,0.4);margin-bottom:6px">Sustainability Strategy Compass</div>
+    <div style="font-size:8pt;font-weight:600;letter-spacing:0.15em;text-transform:uppercase;color:rgba(255,255,255,0.4);margin-bottom:6px">Sustainability and Resilience Compass</div>
     <div style="font-family:Georgia,serif;font-size:17pt;font-weight:700;color:white;line-height:1.2;margin-bottom:4px">${esc(d.challengeName) || 'Submission Report'}</div>
     <div style="height:3px;background:#C9A84C;width:48px;margin:12px 0 10px;border-radius:2px"></div>
     <div style="font-size:8.5pt;color:rgba(255,255,255,0.5);line-height:1.9">
@@ -1411,7 +1411,7 @@ async function sendEmail(d) {
 
   <!-- FOOTER -->
   <div style="background:#F8FAFC;border-top:1px solid #D5E6F5;padding:12px 32px;display:flex;justify-content:space-between;font-size:7.5pt;color:#bbb">
-    <span style="color:#002A5C;font-weight:600">© AcpitConsulting · Sustainability Strategy Compass</span>
+    <span style="color:#002A5C;font-weight:600">© AcpitConsulting · Sustainability and Resilience Compass</span>
     <span>${new Date().toLocaleDateString('en-GB', { dateStyle: 'long' })}</span>
   </div>
 
@@ -1476,11 +1476,11 @@ const SHARED_CSS = `
 function loginHTML(error = '') {
   return `<!DOCTYPE html><html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Sign In — Sustainability Strategy Compass</title>${FONTS}
+<title>Sign In — Sustainability and Resilience Compass</title>${FONTS}
 <style>${SHARED_CSS}</style></head><body>
 <div class="card">
   <div class="brand">
-    <div class="brand-title">Sustainability Strategy Compass</div>
+    <div class="brand-title">Sustainability and Resilience Compass</div>
   </div>
   <div class="divider"></div>
   ${error ? `<div class="error">${error}</div>` : ''}
@@ -1527,7 +1527,7 @@ button:hover{filter:brightness(1.06)}
     <label for="p">Password</label><input id="p" type="password" name="password" autocomplete="current-password" required>
     <button type="submit">Enter the boardroom →</button>
   </form>
-  <div class="foot">© 2026 AcpitConsulting · Sustainability Strategy Compass</div>
+  <div class="foot">© 2026 AcpitConsulting · Sustainability and Resilience Compass</div>
 </div></body></html>`;
 }
 
@@ -1568,7 +1568,7 @@ function fmtDt(ts) {
 function landingHTML(username) {
   return `<!DOCTYPE html><html lang="en"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Sustainability Strategy Compass</title>${FONTS}
+<title>Sustainability and Resilience Compass</title>${FONTS}
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'DM Sans',system-ui,sans-serif;background:#EAF2FA;min-height:100vh;display:flex;flex-direction:column}
@@ -1605,7 +1605,7 @@ h1{font-family:'Playfair Display',Georgia,serif;font-size:1.75rem;font-weight:70
 <div class="hdr">
   <div class="hdr-brand">
     <svg width="32" height="32" viewBox="0 0 44 44" fill="none"><circle cx="22" cy="22" r="19.5" stroke="white" stroke-width="2"/><ellipse cx="22" cy="22" rx="19.5" ry="8" stroke="white" stroke-width="1.3"/><ellipse cx="22" cy="22" rx="10.5" ry="19.5" stroke="white" stroke-width="1.3"/><line x1="2.5" y1="22" x2="41.5" y2="22" stroke="white" stroke-width="1.3"/><line x1="22" y1="2.5" x2="22" y2="41.5" stroke="white" stroke-width="1.3"/></svg>
-    <div class="hdr-title">Sustainability Strategy Compass</div>
+    <div class="hdr-title">Sustainability and Resilience Compass</div>
   </div>
   <div class="hdr-right">Welcome, ${username} &nbsp;·&nbsp; <a href="/logout">Sign out</a></div>
 </div>
@@ -1616,7 +1616,7 @@ h1{font-family:'Playfair Display',Georgia,serif;font-size:1.75rem;font-weight:70
   <div class="cards">
     <a class="card" href="/basic">
       <span class="card-tag tag-basic">Standard</span>
-      <div class="card-title">Sustainability Strategy Compass</div>
+      <div class="card-title">Sustainability and Resilience Compass</div>
       <div class="card-desc">A focused four-stage analysis from stakeholder mapping through NPV+ valuation to AI-generated executive reports.</div>
       <div class="card-steps">
         <div class="card-step">Q1 · Stakeholder analysis</div>

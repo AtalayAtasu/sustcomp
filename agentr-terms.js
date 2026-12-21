@@ -3,7 +3,7 @@
 // with a SHA-256 fingerprint of the exact text, archived in terms_texts.
 // Change TERMS_VERSION whenever any wording here changes, so every demo user accepts the new version.
 
-const TERMS_VERSION = '2026-12-21';
+const TERMS_VERSION = '2026-12-21b';
 const LICENSOR = 'ACPIT Consulting Inc';
 const LICENSOR_FULL = 'ACPIT Consulting Inc, a Delaware corporation (file number 6677966) with its registered office at 300 Creek View Road, Suite 209, Newark, Delaware 19711, USA';
 const PRIVACY_EMAIL = 'acpitcons.adm@gmail.com';
@@ -13,7 +13,7 @@ const ACCEPT_STATEMENT = 'I have read these Evaluation Terms and the privacy not
 // A section holds paragraphs (strings) and bullet lists ({ list: [[bold lead, text], ...] }).
 const SECTIONS = [
   ['1. Acceptance', [
-    `These Evaluation Terms govern your access to AgentR, the Sustainability and Resilience Strategy Compass (the “Service”), provided by ${LICENSOR_FULL} (“we”, “us”). By ticking the box and clicking “I accept”, you confirm that you accept these terms on behalf of yourself and the organisation named on your account (together, “you”), and that you are authorised to do so.`,
+    `These Evaluation Terms govern your access to AgentR, the Sustainability and Resilience Compass (the “Service”), provided by ${LICENSOR_FULL} (“we”, “us”). By ticking the box and clicking “I accept”, you confirm that you accept these terms on behalf of yourself and the organisation named on your account (together, “you”), and that you are authorised to do so.`,
     'These terms add to the non-disclosure agreement you signed with us before receiving access, and to any licence agreement between us; they do not replace them. Where they conflict, the provision that gives our confidential information the greater protection applies.',
     'We keep an electronic record of your acceptance, including the account, organisation, date and time, IP address, and the version and fingerprint of the exact text accepted. You agree that this record is valid evidence of your acceptance of these terms.',
   ]],
@@ -123,7 +123,7 @@ const STYLE = `<link href="https://fonts.googleapis.com/css2?family=Space+Grotes
 <style>
 *{box-sizing:border-box;margin:0;padding:0}body{font-family:Inter,system-ui,sans-serif;color:#10191b;background:#f4f8f8}
 .top{display:flex;align-items:center;gap:10px;padding:14px max(5vw,16px);background:#0a2c30;color:#eaf6f5;font:700 14px 'Space Grotesk',sans-serif}
-.top b{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:#ff6a3d;color:#fff}
+.top b{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:#ff6a3d;color:#fff}
 .top a{margin-left:auto;color:#bfe0dd;font:500 14px Inter,sans-serif;text-decoration:none}
 main{max-width:820px;margin:32px auto;padding:0 16px}
 .card{background:#fff;border:1px solid #e3eaea;border-radius:16px;padding:28px clamp(18px,4vw,36px)}
@@ -150,7 +150,7 @@ function agentRTermsHTML(user, error = '') {
   const lic = esc((user && (user.licensee || user.cohortName)) || '');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>AgentR · Evaluation terms</title>
 ${STYLE}</head><body>
-<header class="top"><b>R</b>STRATEGY COMPASS · AgentR<a href="/agentr/logout">Sign out</a></header>
+<header class="top"><b>R</b>SUSTAINABILITY AND RESILIENCE COMPASS · AgentR<a href="/agentr/logout">Sign out</a></header>
 <main><div class="card">
   <h1>Evaluation terms</h1>
   <p class="sub">Before you start your evaluation of AgentR${lic ? ` for <b>${lic}</b>` : ''}, please read and accept these terms. They add to the non-disclosure agreement you signed, protect the confidential method behind the tool, and make clear that AgentR is an ideation tool, not advice. Your acceptance is recorded with the date and time, as described in the <a href="/agentr/privacy" target="_blank" rel="noopener">privacy notice</a>.</p>
@@ -169,7 +169,7 @@ ${STYLE}</head><body>
 function agentRPrivacyHTML() {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>AgentR · Privacy notice</title>
 ${STYLE}</head><body>
-<header class="top"><b>R</b>STRATEGY COMPASS · AgentR<a href="/agentr">AgentR home</a></header>
+<header class="top"><b>R</b>SUSTAINABILITY AND RESILIENCE COMPASS · AgentR<a href="/agentr">AgentR home</a></header>
 <main><div class="card">
   <h1>Privacy notice: evaluation-terms acceptance records</h1>
   <div class="terms plain">${bodyHTML(PRIVACY)}</div>
