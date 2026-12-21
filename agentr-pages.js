@@ -80,7 +80,7 @@ footer{padding:22px max(5vw,16px);font-size:13px;color:#6b7b7e;border-top:1px so
 </style></head><body>`;
 
 const TOPBAR = (signedIn) => `<header class="top"><a class="brand" href="/agentr"><b>R</b>SUSTAINABILITY AND RESILIENCE COMPASS · AgentR</a>
-<nav><a href="/agentr/route">The route</a>${signedIn ? '<a href="/agentr/welcome?stay=1">Resources</a><a href="/agentr/app">Continue</a><a href="/agentr/logout">Sign out</a>' : '<a href="/agentr/login">Sign in</a>'}</nav></header>`;
+<nav>${signedIn ? '<a href="/agentr/welcome?stay=1">Resources</a><a href="/agentr/app">Continue</a><a href="/agentr/logout">Sign out</a>' : '<a href="/agentr/login">Sign in</a>'}</nav></header>`;
 
 // The Compass, drawn as a pocket compass: a brass bezel with degree marks, the framework as the dial
 // (stakeholder pressures, then costs, value and markets), and a needle that swings and settles on load.
@@ -154,7 +154,7 @@ function landing(signedIn) {
   <div class="kick">Sustainability and resilience strategy</div>
   <h1>Turn sustainability and resilience challenges into business opportunity</h1>
   <p>Your AI tool to get insight into your sustainability and resilience challenges, to formulate strategies to turn these into business opportunities, and to evaluate the profitability and resilience of the strategies.</p>
-  <div class="cta"><a class="btn p" href="/agentr/route">Start</a><a class="btn s" href="${signedIn ? '/agentr/app' : '/agentr/login'}">${signedIn ? 'Continue your case' : 'Sign in'}</a></div>
+  <div class="cta"><a class="btn p" href="${signedIn ? '/agentr/app' : '/agentr/login'}">${signedIn ? 'Continue your case' : 'Start'}</a></div>
   <div class="pillars">
     <div><b>Insight</b>The pressures that can move your business</div>
     <div><b>Strategy</b>Options to turn them into opportunity</div>
